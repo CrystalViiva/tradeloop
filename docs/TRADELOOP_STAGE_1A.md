@@ -29,12 +29,16 @@ docker compose up -d postgres
 docker compose ps postgres
 ```
 
+The volume mounts at `/var/lib/postgresql`, as required by the PostgreSQL 18 image's versioned data-directory layout. A volume created with an older PostgreSQL image may contain an incompatible data directory; do not point PostgreSQL 18 at it or reset it. Keep that volume intact and use a separate named volume for a fresh database, or follow a PostgreSQL major-version upgrade procedure.
+
 Compose maps port 5432 by default. If another local PostgreSQL service owns that port, set a different host port before starting Compose and use the same port in `DATABASE_URL`:
 
 ```powershell
 $env:TRADELOOP_POSTGRES_PORT = '55432'
 docker compose up -d postgres
 ```
+
+With that port override and the example Compose credentials, local development uses `postgresql://tradeloop:change-me@localhost:55432/tradeloop`; the isolated integration database uses `postgresql://tradeloop:change-me@localhost:55432/tradeloop_test`. Update the ignored `.env` connection strings to match the selected host port and Compose credentials, or set `DATABASE_URL`/`TEST_DATABASE_URL` in the shell before running commands. The application, Drizzle, and test configuration load `.env`, while an explicitly set process environment variable takes precedence.
 
 Alternatively install PostgreSQL locally and create a database/user matching your `DATABASE_URL`. No hosted database is required. Copy `.env.example` to `.env`, set a fresh `BETTER_AUTH_SECRET`, and set `DATABASE_URL` to the local database. Then:
 
@@ -121,6 +125,6 @@ This workaround is specific to the host used for Stage 1A verification. It is no
 - No invitation flow exists yet, so additional business members require future operator/admin tooling.
 - Business details are intentionally visible to every member of that same business. Cross-business reads are denied.
 - The application is not deployed and has no hosting or hosted database assumptions.
-- This verification run used PostgreSQL 17 from the local image cache because pulling the configured PostgreSQL 18 image did not complete. Run migrations and the database integration suite on PostgreSQL 18 before Stage 1B.
+- PostgreSQL 18.7 verification passed against a separate Compose volume. The previous local volume contains PostgreSQL 17 data and remains preserved; it must not be mounted into PostgreSQL 18 without a major-version upgrade. Migration reruns, schema generation, all seven database integration tests, ten unit tests, TypeScript, ESLint, the Webpack production build, and both Playwright tests passed on PostgreSQL 18.7.
 - npm reports four moderate package findings for one esbuild advisory: `drizzle-kit@0.31.11` -> `@esbuild-kit/esm-loader@2.6.5` -> `@esbuild-kit/core-utils@3.3.2` -> nested `esbuild@0.18.20`. `drizzle-kit` is also an optional peer of Better Auth. The separate Drizzle Kit `esbuild@0.25.12` copy is outside the advisory's affected range. The advisory concerns esbuild's development server CORS behavior; TradeLoop does not start that server ([GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99)). npm's proposed automatic fix downgrades Drizzle Kit to 0.18.1, so that breaking downgrade is not applied. Current stable Drizzle Kit remains 0.31.11; revisit when a compatible release removes the affected dependency path.
 - On this managed Windows host, Next's native SWC binary fails to load. The production build was verified with Next's WebAssembly fallback and Webpack; standard supported environments can use the normal Next build command.
