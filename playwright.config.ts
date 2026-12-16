@@ -14,7 +14,7 @@ process.env.DATABASE_URL = testDatabaseUrl;
 
 export default defineConfig({
   testDir: "./e2e",
-  use: { baseURL: "http://127.0.0.1:3000", ...devices["Desktop Chrome"] },
+  use: { baseURL: "http://localhost:3000", ...devices["Desktop Chrome"] },
   webServer: {
     command: "npm run dev -- --webpack",
     url: "http://127.0.0.1:3000",

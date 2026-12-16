@@ -76,7 +76,7 @@ Creating a business saves it as `unsubmitted`. An owner/admin submits the profil
 
 ## Implemented and planned
 
-Implemented: email/password registration and login, server sessions, separate profiles and memberships, Nigeria phone normalization to `+234`, business create/read/update, owner/admin submission, internal operator review, audit history, and minimum account UI.
+Implemented: email/password registration and login, server sessions, separate profiles and memberships, Nigeria phone normalization to `+234`, business create/read/update, owner/admin submission, internal operator review, audit history, and a responsive account workspace/dashboard (Stage 1B).
 
 Planned: email delivery/verification, password reset delivery, MFA, external KYC, business invitation and membership management, richer profile editing UI, catalog, campaigns, quotations, orders, procurement allocation, payments, escrow, payouts, and financial records. No payments or payment-provider credentials are part of Stage 1A.
 

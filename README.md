@@ -1,6 +1,6 @@
 # TradeLoop
 
-TradeLoop is an independently developed Nigerian B2B procurement marketplace. Stage 1A establishes the application foundation and implements personal accounts, business profiles, memberships, and internal verification review. Marketplace workflows, external checks, and payment integrations are not implemented.
+TradeLoop is an independently developed Nigerian B2B procurement marketplace. Stages 1A and 1B establish the application foundation, business accounts, internal review, and a responsive account dashboard. Marketplace workflows, external checks, and payment integrations are not implemented.
 
 ## Product and technical direction
 
@@ -8,6 +8,7 @@ TradeLoop is an independently developed Nigerian B2B procurement marketplace. St
 - [Architecture](docs/TRADELOOP_ARCHITECTURE.md)
 - [Reference research](docs/TRADELOOP_REFERENCE_RESEARCH.md)
 - [Stage 1A technical guide](docs/TRADELOOP_STAGE_1A.md)
+- [Stage 1B dashboard and design system](docs/TRADELOOP_STAGE_1B.md)
 
 Research projects are references only. This repository does not copy their source, assets, branding, or Git history.
 
