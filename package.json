@@ -12,11 +12,14 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "operator:grant": "tsx scripts/grant-operator.ts"
+    "db:test:create": "tsx scripts/create-test-database.ts",
+    "operator:grant": "tsx scripts/grant-operator.ts",
+    "operator:revoke": "tsx scripts/revoke-operator.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.30",

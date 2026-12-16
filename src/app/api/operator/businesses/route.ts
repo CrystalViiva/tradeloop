@@ -6,6 +6,6 @@ export async function GET() {
   try {
     const user = await requireUser();
     await requireOperator(user.id);
-    return Response.json({ businesses: await listPendingBusinesses() });
+    return Response.json({ businesses: await listPendingBusinesses(user.id) });
   } catch (error) { return errorResponse(error); }
 }

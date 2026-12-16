@@ -15,15 +15,6 @@ export const auth = betterAuth({
   emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
   session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
   rateLimit: { enabled: true, window: 60, max: 10 },
-  databaseHooks: {
-    user: {
-      create: {
-        after: async (createdUser) => {
-          await db.insert(schema.userRoles).values({ userId: createdUser.id, role: "buyer" }).onConflictDoNothing();
-        },
-      },
-    },
-  },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path.startsWith("/sign-up") && ctx.body && typeof ctx.body === "object") {

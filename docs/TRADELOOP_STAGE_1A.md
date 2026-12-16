@@ -1,6 +1,6 @@
 # TradeLoop Stage 1A: Technical Foundation, Identity and Business Accounts
 
-**Status:** Implemented foundation; deployment and external business checks are not configured.
+**Status:** Stage 1A foundation with PostgreSQL migration and authorization hardening. Deployment and external business checks are not configured.
 
 Resolved implementation versions are pinned in `package.json` and `package-lock.json`: Next.js 16.5.1 / React 19.3.1, Better Auth 1.7.30, Drizzle ORM 0.45.4 / Drizzle Kit 0.31.11, Zod 4.6.7, Vitest 4.1.12, Playwright 1.66.0, and ESLint 10.17.0. Node.js 24 LTS is the tested runtime.
 
@@ -22,42 +22,51 @@ Use a newly generated random auth secret in every environment. Never reuse the e
 
 ## Local database and migrations
 
-Docker is optional. For a local PostgreSQL 18 database using the included Compose file:
+The included Compose service uses PostgreSQL 18 and a named volume. Start it without deleting or resetting that volume:
 
 ```sh
 docker compose up -d postgres
+docker compose ps postgres
 ```
 
-Alternatively install PostgreSQL locally and create a database/user matching your `DATABASE_URL`. No hosted database is required. Then:
+Compose maps port 5432 by default. If another local PostgreSQL service owns that port, set a different host port before starting Compose and use the same port in `DATABASE_URL`:
+
+```powershell
+$env:TRADELOOP_POSTGRES_PORT = '55432'
+docker compose up -d postgres
+```
+
+Alternatively install PostgreSQL locally and create a database/user matching your `DATABASE_URL`. No hosted database is required. Copy `.env.example` to `.env`, set a fresh `BETTER_AUTH_SECRET`, and set `DATABASE_URL` to the local database. Then:
 
 ```sh
 npm install
-cp .env.example .env
 # Replace BETTER_AUTH_SECRET with a random value (for example, `openssl rand -base64 32`)
 npm run db:generate
 npm run db:migrate
 npm run dev
 ```
 
-Commit generated migrations. Environments apply migrations with `npm run db:migrate`; do not use schema push or automatic production synchronization.
+`npm run db:generate` compares Drizzle schema and migration snapshots; it does not connect to PostgreSQL. Commit reviewed generated migrations. Environments apply them with `npm run db:migrate`; do not use schema push or automatic production synchronization. The reviewed migration adds database checks and triggers for verification history, removes obsolete global buyer/supplier platform-role rows, and migrates any legacy `granted_by` references for existing operators into role history. Legacy grants without an actor reference are labeled as unattributed.
 
 ## Authentication and permissions
 
-Better Auth owns password hashing, session persistence, expiry, cookie handling, and email/password endpoints. Passwords require at least 12 characters and have a 128-character maximum. Authentication routes use Better Auth's rate limiter. The frontend's signup fields never grant a platform role; signup hooks strip role-like values, then assign the buyer baseline in a database hook.
+Better Auth owns password hashing, session persistence, expiry, cookie handling, and email/password endpoints. Passwords require at least 12 characters and have a 128-character maximum. Authentication routes use Better Auth's rate limiter. Signup hooks strip role-like values; public registration assigns no platform role.
 
-Platform roles are stored separately from business access:
+Platform roles are stored separately from business access. `operator` is the only platform role. The former `buyer` platform role had no authorization consumers; buyer capability is represented by the business role. Supplier capability is also business-scoped:
 
-- `buyer`: baseline platform role for a new account.
-- `supplier`: assigned when a member creates a supplier or dual-role business profile.
-- `operator`: granted only by an explicit database-backed CLI command; never accepted from public signup or business profile input.
+- Viewing a supplier business requires membership in that supplier or dual-role business; all three membership roles may view it.
+- Managing supplier business details, catalogues, or offers requires that business to be supplier/dual-role and the user's membership there to be `owner` or `admin`.
+- A `member` cannot manage those resources. Membership in another supplier business grants no access.
+- Changing a business to buyer removes supplier capability immediately because checks read the current business role.
+- Operator moderation remains separate and requires the platform operator role. Operator access does not imply supplier membership or catalogue access.
 
-To provision an operator, the person must first register. A trusted administrator then runs `npm run operator:grant -- person@example.com` against the intended database. The command does not create accounts and grants no public endpoint for role changes. Operator routes check the server-side role record on each request.
+To provision the initial operator, first register the account, then run `npm run operator:grant -- person@example.com --bootstrap-by='administrator identity'` against the intended local database. Later grants require an active operator: `npm run operator:grant -- person@example.com --by=operator@example.com`. Revocation requires an active operator: `npm run operator:revoke -- person@example.com --by=operator@example.com`. The command does not create accounts or expose a public role-change endpoint. Grants/revocations are recorded transactionally with actor and target; an unattributed bootstrap event records its supplied administrator label. The last operator cannot be revoked.
 
 Business records are private to their members. A membership grants access to that business; owners and admins can edit details and submit for review. Ordinary members can view their business but cannot edit or submit it. Users may join multiple businesses. The business role can be buyer, supplier, or both.
 
 ## Business account lifecycle and review
 
-Creating a business saves it as `unsubmitted`. An owner/admin submits the profile to move it to `pending`. An operator can review pending applications as `verified` or `rejected`; rejection requires a reason. Each submission and decision creates an append-only event with actor, prior/new state, note, and timestamp. Reviewer ID and review time are retained on the current business profile. A rejected business may be corrected and resubmitted. Pending profiles cannot be edited; verified profiles are immutable in this stage.
+Creating a business saves it as `unsubmitted`. An owner/admin submits the profile to move it to `pending`. An operator can review pending applications as `verified` or `rejected`; rejection requires a reason. Each submission and decision creates an event with actor, prior/new state, note, and timestamp. PostgreSQL checks valid transitions, requires the event to match the business's current state and an authorized actor, and rejects updates/deletes to verification and operator-role events. A restrictive foreign key prevents deleting a business with verification history. PostgreSQL owners/superusers can still disable triggers or alter schema, so this is application-database integrity, not protection from privileged database administrators. Reviewer ID and review time are retained on the current business profile. A rejected business may be corrected and resubmitted. Pending profiles cannot be edited; verified profiles are immutable in this stage.
 
 “Verified” means only that an authorized TradeLoop operator marked the internal application reviewed. No CAC, identity, address, tax, or other external verification is performed or implied.
 
@@ -79,7 +88,18 @@ npm test
 npm run build
 ```
 
-For browser checks, start `npm run dev` in a separate terminal, install Playwright Chromium once with `npx playwright install chromium`, then run `npm run test:e2e`. The current smoke test checks the registration screen; authenticated journey coverage needs a running database. Database integration coverage should be expanded with an isolated PostgreSQL CI service.
+For browser checks, install Playwright Chromium once with `npx playwright install chromium`, then set `TEST_DATABASE_URL` to the local `_test` database and run `npm run test:e2e`. Playwright starts its own app server against that database and covers signup, session retrieval, business creation/update, cross-business denial, and forged operator-signup denial. It refuses non-local databases and never reuses an unrelated running app server.
+
+The PostgreSQL integration suite uses a separate database ending in `_test`; it refuses non-local hosts and never drops or resets a database. To create a separate database beside the one in `DATABASE_URL`, run:
+
+```powershell
+npm run db:test:create
+$env:TEST_DATABASE_URL = 'postgresql://tradeloop:change-me@localhost:55432/tradeloop_test'
+$env:DATABASE_URL = $env:TEST_DATABASE_URL
+npm run test:integration
+```
+
+The create command only creates the derived test database when absent and leaves an existing one unchanged. The suite applies pending migrations, creates uniquely named synthetic users/businesses, and retains their records and audit events in that isolated test database. Point it only at a local disposable test database. The suite exercises Better Auth registration/login/session/profile flows, business membership/update rules, operator grant/revoke history, verification approval/rejection/history, supplier business scoping, cross-business denial, and concurrent review decisions.
 
 This managed Windows host has an invalid native Next.js SWC binary. The verified local workaround is:
 
@@ -96,9 +116,11 @@ This workaround is specific to the host used for Stage 1A verification. It is no
 
 - No email transport is configured. Accounts can currently be used without email verification; production email verification and password recovery need delivery configuration.
 - Phone parsing supports Nigerian national and `+234` input only; it is not a general global phone-number library.
-- Operator grants are audited only by database actor reference for verification decisions; operator role grant/revocation currently relies on the trusted provisioning command and operational database logs.
+- There are no supplier catalogue or offer endpoints yet. The reusable business-scoped supplier permission check is in place for those future operations; it requires owner/admin membership for management.
+- Bootstrap operator attribution is a supplied label because no operator actor exists yet. Later role changes reference the acting operator account. Historic grants without a stored `granted_by` actor remain unattributed; the migration does not invent an actor. Database superusers can bypass trigger-based event protections.
 - No invitation flow exists yet, so additional business members require future operator/admin tooling.
 - Business details are intentionally visible to every member of that same business. Cross-business reads are denied.
 - The application is not deployed and has no hosting or hosted database assumptions.
-- `npm audit --omit=dev` reports four moderate advisories for esbuild 0.18.x pulled through Drizzle Kit 0.31.11's config loader. The advisory concerns esbuild's development server; TradeLoop does not start that server. `npm audit fix --force` proposes downgrading Drizzle Kit to 0.18.1, so that breaking change was not applied. Revisit when a stable Drizzle Kit release removes the affected loader dependency.
+- This verification run used PostgreSQL 17 from the local image cache because pulling the configured PostgreSQL 18 image did not complete. Run migrations and the database integration suite on PostgreSQL 18 before Stage 1B.
+- npm reports four moderate package findings for one esbuild advisory: `drizzle-kit@0.31.11` -> `@esbuild-kit/esm-loader@2.6.5` -> `@esbuild-kit/core-utils@3.3.2` -> nested `esbuild@0.18.20`. `drizzle-kit` is also an optional peer of Better Auth. The separate Drizzle Kit `esbuild@0.25.12` copy is outside the advisory's affected range. The advisory concerns esbuild's development server CORS behavior; TradeLoop does not start that server ([GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99)). npm's proposed automatic fix downgrades Drizzle Kit to 0.18.1, so that breaking downgrade is not applied. Current stable Drizzle Kit remains 0.31.11; revisit when a compatible release removes the affected dependency path.
 - On this managed Windows host, Next's native SWC binary fails to load. The production build was verified with Next's WebAssembly fallback and Webpack; standard supported environments can use the normal Next build command.

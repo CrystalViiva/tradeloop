@@ -1,0 +1,267 @@
+import { loadEnvConfig } from "@next/env";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+loadEnvConfig(process.cwd());
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) throw new Error("Set TEST_DATABASE_URL to a separate local database whose name ends in _test.");
+const testDatabase = new URL(testDatabaseUrl);
+if (!["localhost", "127.0.0.1", "::1"].includes(testDatabase.hostname)) {
+  throw new Error("Integration tests run only against a local PostgreSQL database.");
+}
+if (!/_test$/i.test(decodeURIComponent(testDatabase.pathname.slice(1)))) {
+  throw new Error("Integration tests require a separate database with a name ending in _test.");
+}
+const configuredUrl = process.env.DATABASE_URL;
+if (configuredUrl && new URL(configuredUrl).href === testDatabase.href) {
+  throw new Error("TEST_DATABASE_URL must differ from DATABASE_URL.");
+}
+process.env.DATABASE_URL = testDatabaseUrl;
+
+type TestUser = { id: string; email: string; cookie: string };
+
+describe.sequential("PostgreSQL identity and business integration", () => {
+  const label = crypto.randomUUID();
+  const users: Record<string, TestUser> = {};
+  const businesses: Record<string, { id: string }> = {};
+  let requestIp = 1;
+  let auth: (typeof import("../src/modules/identity/auth"))["auth"];
+  let db: (typeof import("../src/db"))["db"];
+  let schema: typeof import("../src/db/schema");
+  let service: typeof import("../src/modules/businesses/service");
+  let identity: typeof import("../src/modules/identity/authorization");
+  let operatorRoles: typeof import("../src/modules/identity/operator-role-service");
+  let eq: typeof import("drizzle-orm")["eq"];
+
+  async function authCall(path: string, method: "GET" | "POST", body?: unknown, cookie?: string) {
+    return auth.handler(new Request("http://localhost:3000/api/auth/" + path, {
+      method,
+      headers: {
+        origin: "http://localhost:3000",
+        "x-forwarded-for": "198.51.100." + requestIp++,
+        ...(body ? { "content-type": "application/json" } : {}),
+        ...(cookie ? { cookie } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    }));
+  }
+
+  async function register(name: string, injected?: Record<string, unknown>): Promise<TestUser> {
+    const email = name + "." + label + "@example.test";
+    const response = await authCall("sign-up/email", "POST", {
+      name,
+      email,
+      password: "integration-test-password-2026",
+      ...injected,
+    });
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { user: { id: string; email: string } };
+    const cookie = response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
+    expect(cookie).toContain("session_token");
+    return { id: payload.user.id, email: payload.user.email, cookie };
+  }
+
+  function businessInput(name: string, businessRole: "buyer" | "supplier" | "both") {
+    return {
+      name,
+      category: "Wholesale groceries",
+      contactName: "Integration Contact",
+      email: name.toLowerCase().replaceAll(" ", ".") + "@example.test",
+      phone: "+2348012345678",
+      state: "Lagos",
+      cityLga: "Ikeja",
+      address: "15 Test Street, Ikeja",
+      businessRole,
+    };
+  }
+
+  beforeAll(async () => {
+    const imported = await Promise.all([
+      import("../src/modules/identity/auth"),
+      import("../src/db"),
+      import("../src/db/schema"),
+      import("../src/modules/businesses/service"),
+      import("../src/modules/identity/authorization"),
+      import("../src/modules/identity/operator-role-service"),
+      import("drizzle-orm/node-postgres/migrator"),
+      import("drizzle-orm"),
+    ]);
+    auth = imported[0].auth;
+    db = imported[1].db;
+    schema = imported[2];
+    service = imported[3];
+    identity = imported[4];
+    operatorRoles = imported[5];
+    eq = imported[7].eq;
+    await imported[6].migrate(db, { migrationsFolder: "./drizzle" });
+
+    users.supplierOwner = await register("supplier-owner", { platformRole: "operator", role: "operator", isOperator: true });
+    users.supplierAdmin = await register("supplier-admin");
+    users.supplierMember = await register("supplier-member");
+    users.otherSupplierOwner = await register("other-supplier-owner");
+    users.buyerOwner = await register("buyer-owner");
+    users.operator = await register("operator");
+    users.operatorTwo = await register("operator-two");
+
+    businesses.supplierA = await service.createBusiness(users.supplierOwner.id, businessInput("Supplier A", "supplier"));
+    businesses.buyerForOwner = await service.createBusiness(users.supplierOwner.id, businessInput("Owner Buyer Business", "buyer"));
+    businesses.supplierB = await service.createBusiness(users.otherSupplierOwner.id, businessInput("Supplier B", "both"));
+    businesses.buyer = await service.createBusiness(users.buyerOwner.id, businessInput("Buyer Only", "buyer"));
+    businesses.supplierToConvert = await service.createBusiness(users.supplierOwner.id, businessInput("Supplier To Convert", "supplier"));
+    businesses.reviewApprove = await service.createBusiness(users.supplierOwner.id, businessInput("Review Approval", "supplier"));
+    businesses.reviewReject = await service.createBusiness(users.supplierOwner.id, businessInput("Review Rejection", "buyer"));
+    businesses.reviewRace = await service.createBusiness(users.supplierOwner.id, businessInput("Concurrent Review", "buyer"));
+
+    await db.insert(schema.businessMemberships).values([
+      { businessId: businesses.supplierA.id, userId: users.supplierAdmin.id, role: "admin" },
+      { businessId: businesses.supplierA.id, userId: users.supplierMember.id, role: "member" },
+    ]);
+    const activeOperators = await db.select({ userId: schema.userRoles.userId }).from(schema.userRoles)
+      .where(eq(schema.userRoles.role, "operator"));
+    await operatorRoles.grantOperatorRole(users.operator.id, {
+      userId: activeOperators[0]?.userId ?? null,
+      label: activeOperators.length ? "existing integration operator" : "integration bootstrap",
+    });
+    await operatorRoles.grantOperatorRole(users.operatorTwo.id, { userId: users.operator.id, label: users.operator.email });
+  }, 30_000);
+
+  afterAll(async () => {
+    if (db) await db.$client.end();
+  });
+
+  it("registers, logs in, persists sessions, and retrieves and updates the user profile", async () => {
+    const login = await authCall("sign-in/email", "POST", {
+      email: users.supplierOwner.email,
+      password: "integration-test-password-2026",
+    });
+    expect(login.status).toBe(200);
+    const loginCookie = login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
+    expect(loginCookie).toContain("session_token");
+
+    const session = await authCall("get-session", "GET", undefined, loginCookie);
+    expect(session.status).toBe(200);
+    expect((await session.json()).user.email).toBe(users.supplierOwner.email);
+    const sessions = await db.select().from(schema.session).where(eq(schema.session.userId, users.supplierOwner.id));
+    expect(sessions.length).toBeGreaterThan(0);
+
+    const updated = await authCall("update-user", "POST", { name: "Supplier Owner Updated" }, loginCookie);
+    expect(updated.status).toBe(200);
+    const refreshed = await authCall("get-session", "GET", undefined, loginCookie);
+    expect((await refreshed.json()).user.name).toBe("Supplier Owner Updated");
+  });
+
+  it("does not grant platform roles through public registration and has no buyer baseline role", async () => {
+    const rows = await db.select().from(schema.userRoles).where(eq(schema.userRoles.userId, users.supplierOwner.id));
+    expect(rows).toEqual([]);
+  });
+
+  it("creates multiple businesses and enforces tenant membership and owner/admin/member permissions", async () => {
+    const mine = await service.listMyBusinesses(users.supplierOwner.id);
+    expect(mine.map((business) => business.id)).toEqual(expect.arrayContaining([
+      businesses.supplierA.id,
+      businesses.buyerForOwner.id,
+    ]));
+    await expect(service.getBusiness(users.supplierOwner.id, businesses.supplierA.id))
+      .resolves.toMatchObject({ id: businesses.supplierA.id });
+    await expect(service.getBusiness(users.supplierOwner.id, businesses.supplierB.id))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(service.updateBusiness(users.supplierMember.id, businesses.supplierA.id, { category: "Restricted" }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(service.updateBusiness(users.supplierAdmin.id, businesses.supplierA.id, { category: "Admin updated" }))
+      .resolves.toMatchObject({ category: "Admin updated" });
+    await expect(service.updateBusiness(users.supplierOwner.id, businesses.supplierA.id, { address: "Updated supplier address" }))
+      .resolves.toMatchObject({ address: "Updated supplier address" });
+  });
+
+  it("scopes supplier capabilities to business capability and membership role", async () => {
+    await expect(identity.requireSupplierBusinessAccess(users.supplierOwner.id, businesses.supplierA.id, "manage_catalog"))
+      .resolves.toBeUndefined();
+    await expect(identity.requireSupplierBusinessAccess(users.supplierAdmin.id, businesses.supplierA.id, "manage_catalog"))
+      .resolves.toBeUndefined();
+    await expect(identity.requireSupplierBusinessAccess(users.supplierAdmin.id, businesses.supplierA.id, "manage"))
+      .resolves.toBeUndefined();
+    await expect(identity.requireSupplierBusinessAccess(users.supplierMember.id, businesses.supplierA.id, "view"))
+      .resolves.toBeUndefined();
+    await expect(identity.requireSupplierBusinessAccess(users.supplierMember.id, businesses.supplierA.id, "manage"))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(identity.requireSupplierBusinessAccess(users.supplierMember.id, businesses.supplierA.id, "manage_catalog"))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(identity.requireSupplierBusinessAccess(users.buyerOwner.id, businesses.buyer.id, "manage_catalog"))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(identity.requireSupplierBusinessAccess(users.buyerOwner.id, businesses.buyer.id, "view"))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(identity.requireSupplierBusinessAccess(users.supplierOwner.id, businesses.supplierB.id, "manage_catalog"))
+      .rejects.toMatchObject({ status: 404 });
+    await service.updateBusiness(users.supplierOwner.id, businesses.supplierToConvert.id, { businessRole: "buyer" });
+    await expect(identity.requireSupplierBusinessAccess(users.supplierOwner.id, businesses.supplierToConvert.id, "manage_catalog"))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it("keeps operator authorization independent and audits grants and revocations", async () => {
+    await expect(identity.requireOperator(users.operator.id)).resolves.toBeUndefined();
+    await expect(identity.requireOperator(users.supplierOwner.id)).rejects.toMatchObject({ status: 403 });
+    await expect(identity.requireSupplierBusinessAccess(users.operator.id, businesses.supplierA.id, "manage_catalog"))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(service.listPendingBusinesses(users.supplierOwner.id)).rejects.toMatchObject({ status: 403 });
+    await expect(service.reviewBusiness(users.supplierOwner.id, businesses.supplierA.id, "verified"))
+      .rejects.toMatchObject({ status: 403 });
+
+    expect(await operatorRoles.revokeOperatorRole(users.operatorTwo.id, {
+      userId: users.operator.id,
+      label: users.operator.email,
+    })).toBe(true);
+    await expect(identity.requireOperator(users.operatorTwo.id)).rejects.toMatchObject({ status: 403 });
+    await expect(operatorRoles.revokeOperatorRole(users.operator.id, {
+      userId: users.operator.id,
+      label: users.operator.email,
+    })).rejects.toMatchObject({ status: 409 });
+    const events = await db.select().from(schema.operatorRoleEvents)
+      .where(eq(schema.operatorRoleEvents.targetUserId, users.operatorTwo.id));
+    expect(events.map((event) => event.action)).toEqual(["granted", "revoked"]);
+    expect(events.every((event) => Boolean(event.actorLabel))).toBe(true);
+    await expect(db.$client.query("INSERT INTO user_roles (user_id, role) VALUES ($1, 'operator')", [users.supplierAdmin.id]))
+      .rejects.toMatchObject({ code: "42501", message: expect.stringMatching(/audit actor label/i) });
+  });
+
+  it("submits, approves, rejects, records history, and serializes concurrent decisions", async () => {
+    await expect(service.submitBusiness(users.supplierMember.id, businesses.supplierA.id))
+      .rejects.toMatchObject({ status: 409 });
+    await service.submitBusiness(users.supplierOwner.id, businesses.reviewApprove.id);
+    await service.submitBusiness(users.supplierOwner.id, businesses.reviewReject.id);
+    await service.submitBusiness(users.supplierOwner.id, businesses.reviewRace.id);
+    const pending = await service.listPendingBusinesses(users.operator.id);
+    expect(pending.map((business) => business.id)).toEqual(expect.arrayContaining([
+      businesses.reviewApprove.id,
+      businesses.reviewReject.id,
+      businesses.reviewRace.id,
+    ]));
+
+    await service.reviewBusiness(users.operator.id, businesses.reviewApprove.id, "verified", "Reviewed documents");
+    await service.reviewBusiness(users.operator.id, businesses.reviewReject.id, "rejected", "Missing registration proof");
+    const race = await Promise.allSettled([
+      service.reviewBusiness(users.operator.id, businesses.reviewRace.id, "verified"),
+      service.reviewBusiness(users.operator.id, businesses.reviewRace.id, "rejected", "Concurrent rejection reason"),
+    ]);
+    expect(race.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(race.filter((result) => result.status === "rejected")).toHaveLength(1);
+
+    const approvedHistory = await service.verificationHistory(users.operator.id, businesses.reviewApprove.id);
+    const rejectedHistory = await service.verificationHistory(users.operator.id, businesses.reviewReject.id);
+    expect(approvedHistory.map((event) => event.toStatus)).toEqual(["pending", "verified"]);
+    expect(rejectedHistory.map((event) => event.toStatus)).toEqual(["pending", "rejected"]);
+    expect(rejectedHistory.at(-1)?.note).toBe("Missing registration proof");
+  });
+
+  it("enforces verification event immutability in PostgreSQL", async () => {
+    const events = await db.select().from(schema.verificationEvents)
+      .where(eq(schema.verificationEvents.businessId, businesses.reviewApprove.id));
+    expect(events).toHaveLength(2);
+    await expect(db.$client.query('UPDATE verification_events SET note = $1 WHERE id = $2', ["tamper", events[0].id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
+    await expect(db.$client.query("DELETE FROM verification_events WHERE id = $1", [events[0].id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
+    const roleEvents = await db.select().from(schema.operatorRoleEvents)
+      .where(eq(schema.operatorRoleEvents.targetUserId, users.operatorTwo.id));
+    await expect(db.$client.query("UPDATE operator_role_events SET actor_label = $1 WHERE id = $2", ["tamper", roleEvents[0].id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
+  });
+});

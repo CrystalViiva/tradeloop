@@ -12,7 +12,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const platformRoleEnum = pgEnum("platform_role", ["buyer", "supplier", "operator"]);
+export const platformRoleEnum = pgEnum("platform_role", ["operator"]);
+export const operatorRoleActionEnum = pgEnum("operator_role_action", ["granted", "revoked"]);
 export const businessRoleEnum = pgEnum("business_role", ["buyer", "supplier", "both"]);
 export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "member"]);
 export const verificationStatusEnum = pgEnum("verification_status", ["unsubmitted", "pending", "verified", "rejected"]);
@@ -67,9 +68,20 @@ export const userRoles = pgTable("user_roles", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   role: platformRoleEnum("role").notNull(),
-  grantedBy: text("granted_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [uniqueIndex("user_roles_user_role_uidx").on(table.userId, table.role), index("user_roles_user_id_idx").on(table.userId)]);
+
+export const operatorRoleEvents = pgTable("operator_role_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  targetUserId: text("target_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "restrict" }),
+  actorLabel: text("actor_label").notNull(),
+  action: operatorRoleActionEnum("action").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("operator_role_events_target_user_id_idx").on(table.targetUserId),
+  check("operator_role_actor_label_length", sql`char_length(trim(${table.actorLabel})) BETWEEN 1 AND 200`),
+]);
 
 export const businesses = pgTable("businesses", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -114,13 +126,20 @@ export const businessMemberships = pgTable("business_memberships", {
 
 export const verificationEvents = pgTable("verification_events", {
   id: uuid("id").defaultRandom().primaryKey(),
-  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
   actorId: text("actor_id").notNull().references(() => user.id, { onDelete: "restrict" }),
   fromStatus: verificationStatusEnum("from_status").notNull(),
   toStatus: verificationStatusEnum("to_status").notNull(),
   note: text("note"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("verification_events_business_id_idx").on(table.businessId)]);
+}, (table) => [
+  index("verification_events_business_id_idx").on(table.businessId),
+  check("verification_event_transition_valid", sql`(
+    (${table.fromStatus} IN ('unsubmitted', 'rejected') AND ${table.toStatus} = 'pending') OR
+    (${table.fromStatus} = 'pending' AND ${table.toStatus} IN ('verified', 'rejected'))
+  )`),
+  check("verification_rejection_note_required", sql`${table.toStatus} <> 'rejected' OR (${table.note} IS NOT NULL AND char_length(trim(${table.note})) >= 5)`),
+]);
 
 export const businessRelations = relations(businesses, ({ many, one }) => ({
   memberships: many(businessMemberships),
