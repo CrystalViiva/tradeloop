@@ -4,6 +4,7 @@ node_modules/
 out/
 dist/
 coverage/
+*.tsbuildinfo
 
 # Local environment and secrets
 .env
@@ -17,3 +18,4 @@ coverage/
 .vercel/
 .DS_Store
 Thumbs.db
+debug.log

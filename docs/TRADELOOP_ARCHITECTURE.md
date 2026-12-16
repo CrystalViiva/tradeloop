@@ -1,7 +1,7 @@
 # TradeLoop Architecture
 
-**Status:** Stage 0 architecture proposal
-**Decision level:** Technical direction; no runtime has been scaffolded or deployed.
+**Status:** Stage 1A implementation baseline
+**Decision level:** Modular monolith and selected stack implemented; deployment provider remains open.
 
 ## Goals and constraints
 
@@ -11,7 +11,7 @@ TradeLoop is independently developed. The references in `TRADELOOP_REFERENCE_RES
 
 ## Recommended stack
 
-Use stable, mutually compatible releases at implementation time; resolve exact versions together, verify peer requirements and security advisories, then commit a lockfile. The version families below are a direction, not a claim that packages have already been installed or tested.
+Use stable, mutually compatible releases and commit exact lockfile resolutions. Stage 1A implements the recommended stack with Next.js 16, React 19, TypeScript, PostgreSQL, Drizzle, Better Auth, Zod, Vitest, and Playwright. Node.js 24 is the local LTS baseline; no hosted provider is selected.
 
 | Area | Recommendation | Reason |
 | --- | --- | --- |
@@ -101,13 +101,15 @@ When application code exists, use:
 - **Provider contract tests:** recorded synthetic fixtures and provider sandbox tests for signature/callback verification. Never use live money in routine CI.
 - **CI checks:** typecheck, lint, unit/integration suites, migration validation, and a production build. Keep secrets in the CI secret store and use synthetic data.
 
-Stage 0 has no app code or test suite, so these checks are an implementation plan rather than completed verification.
+Stage 1A adds unit and browser smoke tests for identity/business foundations. Broader PostgreSQL integration and marketplace workflow tests remain future work.
 
 ## Stage 0 decisions and open design work
 
 **Decided:** independent codebase and history; Next.js/React/TypeScript direction; PostgreSQL/Drizzle; Zod; automated tests; modular monolith; no copied reference code; no fictional payment support.
 
-**To decide before implementation:** exact package patch versions and package manager; hosting and database provider; detailed campaign commitment/cancellation rules; product and unit normalization policy; payment flow and settlement responsibilities with MTN MoMo PSB; fee/tax treatment; buyer approval limits; delivery and proof-of-receipt process; data retention and incident operations.
+**Implemented in Stage 1A:** npm package manager; version-locked dependencies; identity tables, business membership and verification model; internal operator provisioning command; local PostgreSQL Compose configuration; Nigeria market defaults.
+
+**Still open:** hosting and production database provider; detailed campaign commitment/cancellation rules; product and unit normalization policy; payment flow and settlement responsibilities with MTN MoMo PSB; fee/tax treatment; buyer approval limits; delivery and proof-of-receipt process; data retention, MFA, email delivery and incident operations.
 
 ## Technical references
 
