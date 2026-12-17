@@ -43,6 +43,20 @@
       "when": 1797509135885,
       "tag": "0005_left_thena",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797522906965,
+      "tag": "0006_far_firestar",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797523000000,
+      "tag": "0007_catalogue_term_labels",
+      "breakpoints": true
     }
   ]
 }

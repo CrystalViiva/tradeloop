@@ -24,7 +24,7 @@ export const verificationStatusEnum = pgEnum("verification_status", ["unsubmitte
 export const supplierApplicationStatusEnum = pgEnum("supplier_application_status", ["pending", "action_required", "approved", "rejected"]);
 export const supplierApplicationEventTypeEnum = pgEnum("supplier_application_event_type", ["submitted", "resubmitted", "information_requested", "approved", "rejected", "profile_updated"]);
 export const supplierCatalogTermKindEnum = pgEnum("supplier_catalog_term_kind", ["category", "unit", "currency", "pricing_basis"]);
-export const supplierCatalogTermEventTypeEnum = pgEnum("supplier_catalog_term_event_type", ["created", "deactivated", "reactivated"]);
+export const supplierCatalogTermEventTypeEnum = pgEnum("supplier_catalog_term_event_type", ["created", "renamed", "deactivated", "reactivated"]);
 export const supplierProductStatusEnum = pgEnum("supplier_product_status", ["draft", "published", "archived"]);
 export const supplierProductEventTypeEnum = pgEnum("supplier_product_event_type", ["created", "updated", "published", "archived"]);
 

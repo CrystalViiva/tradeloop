@@ -14,6 +14,7 @@ export const supplierCatalogTermInput = z.object({
 });
 
 export const supplierCatalogTermStatusInput = z.object({ active: z.boolean() }).strict();
+export const supplierCatalogTermLabelInput = z.object({ label: z.string().trim().min(1).max(120) }).strict();
 
 const decimalAmount = z.string().trim().regex(/^(?:0|[1-9]\d{0,15})(?:\.\d{1,4})?$/, "Enter a non-negative amount with up to four decimal places.");
 

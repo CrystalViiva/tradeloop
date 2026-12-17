@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui";
 import { SupplierCatalogue } from "./supplier-catalogue";
+import { OperatorCatalogue } from "./operator-catalogue";
 import { DashboardRequestError, errorMessage, isRecord, requestDashboardJson } from "./dashboard-api";
 
 type BusinessContext = {
@@ -362,5 +363,6 @@ export function SupplierWorkspace({ business, canReview }: { business: BusinessC
         </Card>}
       </div>}
     </div>}
+    {canReview && <OperatorCatalogue />}
   </section>;
 }

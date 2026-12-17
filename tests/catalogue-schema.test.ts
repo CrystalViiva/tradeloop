@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   supplierCatalogTermInput,
+  supplierCatalogTermLabelInput,
   supplierProductCreateInput,
   supplierProductListQueryInput,
   supplierProductTransitionInput,
@@ -48,6 +49,13 @@ describe("supplier catalogue validation", () => {
     expect(supplierCatalogTermInput.safeParse({ kind: "currency", code: "NGN", label: "Naira" }).success).toBe(true);
     expect(supplierCatalogTermInput.safeParse({ kind: "currency", code: "Naira", label: "Naira" }).success).toBe(false);
     expect(supplierCatalogTermInput.safeParse({ kind: "unit", code: "KG", label: "Kilogram", conversionTo: 1000 }).success).toBe(false);
+  });
+
+  it("accepts only a bounded display label for safe pre-use term edits", () => {
+    expect(supplierCatalogTermLabelInput.safeParse({ label: "Food grains" }).success).toBe(true);
+    expect(supplierCatalogTermLabelInput.safeParse({ label: " " }).success).toBe(false);
+    expect(supplierCatalogTermLabelInput.safeParse({ label: "Valid label", code: "CHANGED" }).success).toBe(false);
+    expect(supplierCatalogTermLabelInput.safeParse({ label: "x".repeat(121) }).success).toBe(false);
   });
 
   it("bounds catalogue search, filters and pagination", () => {

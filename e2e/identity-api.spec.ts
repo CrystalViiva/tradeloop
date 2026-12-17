@@ -18,6 +18,7 @@ test("authenticated business routes scope reads and updates to each account", as
   try {
     const anonymousDetail = await first.get("/api/operator/businesses/00000000-0000-4000-8000-000000000000");
     expect(anonymousDetail.status()).toBe(401);
+    expect((await first.get("/api/operator/catalogue/terms")).status()).toBe(401);
     const anonymousHistory = await first.get("/api/operator/businesses/00000000-0000-4000-8000-000000000000/verification");
     expect(anonymousHistory.status()).toBe(401);
 
@@ -42,6 +43,9 @@ test("authenticated business routes scope reads and updates to each account", as
     const ordinaryOperatorDetail = await first.get("/api/operator/businesses/" + businessId);
     expect(ordinaryOperatorDetail.status()).toBe(403);
     expect(await ordinaryOperatorDetail.json()).toEqual({ error: "Operator access is required." });
+    expect((await first.get("/api/operator/catalogue/terms")).status()).toBe(403);
+    const forbiddenTermCreate = await first.post("/api/operator/catalogue/terms", { data: { kind: "unit", code: "FORBIDDEN", label: "Forbidden" } });
+    expect(forbiddenTermCreate.status()).toBe(403);
     const ordinaryReviewHistory = await first.get("/api/operator/businesses/" + businessId + "/verification");
     expect(ordinaryReviewHistory.status()).toBe(403);
     const updated = await first.patch("/api/businesses/" + businessId, { data: { category: "Retail updated" } });

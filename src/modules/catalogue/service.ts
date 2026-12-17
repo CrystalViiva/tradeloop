@@ -89,16 +89,25 @@ export async function listOperatorCatalogTerms(actorId: string, kind?: SupplierC
 
 export async function createOperatorCatalogTerm(actorId: string, input: SupplierCatalogTermInput) {
   await requireOperator(actorId);
-  return db.transaction(async (tx) => {
-    const [operator] = await tx.select({ id: userRoles.id }).from(userRoles)
-      .where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "operator"))).limit(1);
-    if (!operator) throw new AppError(403, "Operator access is required.");
-    const [term] = await tx.insert(supplierCatalogTerms).values({ ...input, createdBy: actorId }).returning();
-    await tx.insert(supplierCatalogTermEvents).values({
-      termId: term.id, actorId, eventType: "created", snapshot: term,
+  try {
+    return await db.transaction(async (tx) => {
+      const [operator] = await tx.select({ id: userRoles.id }).from(userRoles)
+        .where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "operator"))).limit(1);
+      if (!operator) throw new AppError(403, "Operator access is required.");
+      const [term] = await tx.insert(supplierCatalogTerms).values({ ...input, createdBy: actorId }).returning();
+      await tx.insert(supplierCatalogTermEvents).values({
+        termId: term.id, actorId, eventType: "created", snapshot: term,
+      });
+      return term;
     });
-    return term;
-  });
+  } catch (error) {
+    const cause = typeof error === "object" && error !== null && "cause" in error ? error.cause : undefined;
+    if ((typeof error === "object" && error !== null && "code" in error && error.code === "23505")
+      || (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23505")) {
+      throw new AppError(409, "A term with this code already exists for this term type.");
+    }
+    throw error;
+  }
 }
 
 export async function setOperatorCatalogTermActive(actorId: string, termId: string, active: boolean) {
@@ -115,6 +124,30 @@ export async function setOperatorCatalogTermActive(actorId: string, termId: stri
       .where(eq(supplierCatalogTerms.id, termId)).returning();
     await tx.insert(supplierCatalogTermEvents).values({
       termId, actorId, eventType: active ? "reactivated" : "deactivated", snapshot: updated,
+    });
+    return updated;
+  });
+}
+
+export async function renameOperatorCatalogTerm(actorId: string, termId: string, label: string) {
+  await requireOperator(actorId);
+  return db.transaction(async (tx) => {
+    const [operator] = await tx.select({ id: userRoles.id }).from(userRoles)
+      .where(and(eq(userRoles.userId, actorId), eq(userRoles.role, "operator"))).limit(1);
+    if (!operator) throw new AppError(403, "Operator access is required.");
+    const [term] = await tx.select().from(supplierCatalogTerms)
+      .where(eq(supplierCatalogTerms.id, termId)).for("update").limit(1);
+    if (!term) throw new AppError(404, "Catalogue term not found.");
+    if (term.label === label) return term;
+    const [referencedProduct] = await tx.select({ id: supplierProducts.id }).from(supplierProducts).where(or(
+      eq(supplierProducts.categoryTermId, termId), eq(supplierProducts.unitTermId, termId),
+      eq(supplierProducts.currencyTermId, termId), eq(supplierProducts.pricingBasisTermId, termId),
+    )).limit(1);
+    if (referencedProduct) throw new AppError(409, "This term is in product history and cannot be renamed. Create a new term to preserve its meaning.");
+    const [updated] = await tx.update(supplierCatalogTerms).set({ label, updatedAt: new Date() })
+      .where(eq(supplierCatalogTerms.id, termId)).returning();
+    await tx.insert(supplierCatalogTermEvents).values({
+      termId, actorId, eventType: "renamed", snapshot: updated,
     });
     return updated;
   });

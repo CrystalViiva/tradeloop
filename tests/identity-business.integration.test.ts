@@ -458,6 +458,18 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     const currencyCode = suffix.slice(0, 3).replace(/[0-9]/g, (digit) => String.fromCharCode(65 + Number(digit)));
     const currency = await catalogueService.createOperatorCatalogTerm(users.operator.id, { kind: "currency", code: currencyCode, label: "Test currency" });
     const basis = await createTerm("pricing_basis", "STATED", "Supplier-stated basis");
+    const editable = await createTerm("category", "PREUSE", "Pre-use label");
+    const renamed = await catalogueService.renameOperatorCatalogTerm(users.operator.id, editable.id, "Reviewed pre-use label");
+    expect(renamed.label).toBe("Reviewed pre-use label");
+    await expect(catalogueService.renameOperatorCatalogTerm(users.supplierAdmin.id, editable.id, "Unauthorized label"))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(catalogueService.createOperatorCatalogTerm(users.operator.id, {
+      kind: "category", code: `GRAINS_${suffix}`, label: "Duplicate code",
+    })).rejects.toMatchObject({ status: 409 });
+    const editableHistory = await catalogueService.getOperatorCatalogTermEvents(users.operator.id, editable.id);
+    expect(editableHistory.map((event) => event.eventType)).toEqual(["created", "renamed"]);
+    await expect(db.$client.query("UPDATE supplier_catalog_terms SET code = $1 WHERE id = $2", [`MUTATED_${suffix}`, editable.id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/identity is immutable/i) });
     await expect(catalogueService.createOperatorCatalogTerm(users.supplierAdmin.id, {
       kind: "category", code: `DENIED_${suffix}`, label: "Unauthorized",
     })).rejects.toMatchObject({ status: 403 });
@@ -483,6 +495,10 @@ describe.sequential("PostgreSQL identity and business integration", () => {
 
     const draft = await catalogueService.createSupplierProduct(users.supplierOwner.id, business.id, productInput);
     expect(draft).toMatchObject({ status: "draft", version: 1, priceVersion: 1, priceAmount: "1250.2500" });
+    await expect(catalogueService.renameOperatorCatalogTerm(users.operator.id, category.id, "Renamed after product use"))
+      .rejects.toMatchObject({ status: 409 });
+    await expect(db.$client.query("UPDATE supplier_catalog_terms SET label = $1 WHERE id = $2", ["Unsafe direct rename", category.id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/product history cannot be renamed/i) });
     const memberPage = await catalogueService.listSupplierProducts(users.supplierMember.id, business.id, { limit: 1, offset: 0 });
     expect(memberPage).toMatchObject({ total: 1, limit: 1, offset: 0 });
     expect(memberPage.products).toHaveLength(1);
@@ -523,6 +539,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
       indicativePrice: { amount: "1299.5000", currency: currencyCode, pricingBasis: "Supplier-stated basis", indicative: true },
       declaredAvailability: changedAvailability,
     }]);
+    expect(publicProducts[0].category).toBe("Grains and pulses");
     expect(publicProducts[0]).not.toHaveProperty("businessId");
     expect(publicProducts[0]).not.toHaveProperty("createdBy");
     expect(publicProducts[0]).not.toHaveProperty("version");
