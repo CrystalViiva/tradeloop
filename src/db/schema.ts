@@ -7,6 +7,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -22,6 +23,10 @@ export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "
 export const verificationStatusEnum = pgEnum("verification_status", ["unsubmitted", "pending", "verified", "rejected"]);
 export const supplierApplicationStatusEnum = pgEnum("supplier_application_status", ["pending", "action_required", "approved", "rejected"]);
 export const supplierApplicationEventTypeEnum = pgEnum("supplier_application_event_type", ["submitted", "resubmitted", "information_requested", "approved", "rejected", "profile_updated"]);
+export const supplierCatalogTermKindEnum = pgEnum("supplier_catalog_term_kind", ["category", "unit", "currency", "pricing_basis"]);
+export const supplierCatalogTermEventTypeEnum = pgEnum("supplier_catalog_term_event_type", ["created", "deactivated", "reactivated"]);
+export const supplierProductStatusEnum = pgEnum("supplier_product_status", ["draft", "published", "archived"]);
+export const supplierProductEventTypeEnum = pgEnum("supplier_product_event_type", ["created", "updated", "published", "archived"]);
 
 export type SupplierServiceArea = { state: string; areas: string[] };
 export type SupplierEvidenceDeclaration = { type: string; description: string };
@@ -208,6 +213,99 @@ export const supplierApplicationEvents = pgTable("supplier_application_events", 
   index("supplier_application_events_application_created_idx").on(table.applicationId, table.createdAt),
   index("supplier_application_events_business_created_idx").on(table.businessId, table.createdAt),
   check("supplier_application_rejection_reason_required", sql`${table.eventType} NOT IN ('rejected', 'information_requested') OR (${table.reason} IS NOT NULL AND char_length(trim(${table.reason})) >= 5)`),
+]);
+
+/** Operator-managed vocabulary. Commercial choices remain configurable until separately decided. */
+export const supplierCatalogTerms = pgTable("supplier_catalog_terms", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  kind: supplierCatalogTermKindEnum("kind").notNull(),
+  code: text("code").notNull(),
+  label: text("label").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("supplier_catalog_terms_kind_code_uidx").on(table.kind, table.code),
+  index("supplier_catalog_terms_kind_active_idx").on(table.kind, table.active, table.label),
+  check("supplier_catalog_term_code_format", sql`${table.code} ~ '^[A-Z0-9][A-Z0-9_-]{0,39}$'`),
+  check("supplier_catalog_term_label_length", sql`char_length(trim(${table.label})) BETWEEN 1 AND 120`),
+]);
+
+export const supplierCatalogTermEvents = pgTable("supplier_catalog_term_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  termId: uuid("term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  actorId: text("actor_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  eventType: supplierCatalogTermEventTypeEnum("event_type").notNull(),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("supplier_catalog_term_events_term_created_idx").on(table.termId, table.createdAt)]);
+
+export const supplierProducts = pgTable("supplier_products", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
+  categoryTermId: uuid("category_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  unitTermId: uuid("unit_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  minimumOrderQuantity: integer("minimum_order_quantity").notNull(),
+  priceAmount: numeric("price_amount", { precision: 20, scale: 4, mode: "string" }).notNull(),
+  currencyTermId: uuid("currency_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  pricingBasisTermId: uuid("pricing_basis_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  declaredAvailability: text("declared_availability").notNull(),
+  availabilityUpdatedAt: timestamp("availability_updated_at", { withTimezone: true }).notNull().defaultNow(),
+  status: supplierProductStatusEnum("status").notNull().default("draft"),
+  version: integer("version").notNull().default(1),
+  priceVersion: integer("price_version").notNull().default(1),
+  createdBy: text("created_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  updatedBy: text("updated_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+}, (table) => [
+  index("supplier_products_business_status_updated_idx").on(table.businessId, table.status, table.updatedAt),
+  index("supplier_products_public_category_name_idx").on(table.status, table.categoryTermId, table.name),
+  check("supplier_product_name_length", sql`char_length(trim(${table.name})) BETWEEN 2 AND 160`),
+  check("supplier_product_description_length", sql`char_length(trim(${table.description})) BETWEEN 10 AND 3000`),
+  check("supplier_product_moq_positive", sql`${table.minimumOrderQuantity} > 0`),
+  check("supplier_product_price_nonnegative", sql`${table.priceAmount} >= 0`),
+  check("supplier_product_declared_availability_length", sql`char_length(trim(${table.declaredAvailability})) BETWEEN 2 AND 500`),
+  check("supplier_product_version_positive", sql`${table.version} > 0 AND ${table.priceVersion} > 0`),
+  check("supplier_product_lifecycle_fields", sql`(
+    (${table.status} = 'draft' AND ${table.archivedAt} IS NULL) OR
+    (${table.status} = 'published' AND ${table.publishedAt} IS NOT NULL AND ${table.archivedAt} IS NULL) OR
+    (${table.status} = 'archived' AND ${table.archivedAt} IS NOT NULL)
+  )`),
+]);
+
+export const supplierProductPriceVersions = pgTable("supplier_product_price_versions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  productId: uuid("product_id").notNull().references(() => supplierProducts.id, { onDelete: "restrict" }),
+  version: integer("version").notNull(),
+  amount: numeric("amount", { precision: 20, scale: 4, mode: "string" }).notNull(),
+  currencyTermId: uuid("currency_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  pricingBasisTermId: uuid("pricing_basis_term_id").notNull().references(() => supplierCatalogTerms.id, { onDelete: "restrict" }),
+  recordedBy: text("recorded_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("supplier_product_price_versions_product_version_uidx").on(table.productId, table.version),
+  check("supplier_product_price_amount_nonnegative", sql`${table.amount} >= 0`),
+  check("supplier_product_price_version_positive", sql`${table.version} > 0`),
+]);
+
+export const supplierProductEvents = pgTable("supplier_product_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  productId: uuid("product_id").notNull().references(() => supplierProducts.id, { onDelete: "restrict" }),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
+  actorId: text("actor_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  eventType: supplierProductEventTypeEnum("event_type").notNull(),
+  version: integer("version").notNull(),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("supplier_product_events_product_created_idx").on(table.productId, table.createdAt),
+  index("supplier_product_events_business_created_idx").on(table.businessId, table.createdAt),
 ]);
 
 export const businessRelations = relations(businesses, ({ many, one }) => ({

@@ -161,6 +161,20 @@ h3 { font-size: 1rem; line-height: 1.35; margin-bottom: 0; }
 .business-card { padding: 20px; }
 .review-detail-wrap { margin-top: 18px; }
 .supplier-review-section { margin-top: 30px; }
+.supplier-catalogue { margin-top: 38px; }
+.catalogue-editor { margin: 0 0 16px; }
+.catalogue-filters { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(160px, .5fr) auto; align-items: end; gap: 12px; margin-bottom: 14px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.catalogue-note { margin: 10px 0 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.catalogue-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.catalogue-list > .inline-loading, .catalogue-list > .card { grid-column: 1 / -1; }
+.catalogue-product { min-width: 0; padding: 19px; }
+.catalogue-product__description { margin: 12px 0; color: var(--muted); font-size: .83rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.catalogue-product__terms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.catalogue-product__terms div { min-width: 0; }
+.catalogue-product__terms dt { margin-bottom: 4px; color: var(--muted); font-size: .72rem; }
+.catalogue-product__terms dd { margin: 0; font-size: .82rem; font-weight: 650; overflow-wrap: anywhere; }
+.catalogue-product__actions { padding-top: 13px; border-top: 1px solid var(--line); }
+.catalogue-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; color: var(--muted); font-size: .8rem; }
 .supplier-message { position: static; }
 .supplier-list-line { display: block; overflow-wrap: anywhere; }
 .rejection-notice { padding: 12px 14px; border-left: 3px solid var(--rejected-ink); color: var(--rejected-ink); background: #fcf2ed; }
@@ -283,6 +297,9 @@ tbody tr:last-child td { border-bottom: 0; }
   .field-wide { grid-column: auto; }
   .form-actions .button { flex: 1 1 auto; }
   .business-card { padding: 16px; }
+  .catalogue-list { grid-template-columns: 1fr; }
+  .catalogue-filters { grid-template-columns: 1fr; }
+  .catalogue-product__terms { grid-template-columns: 1fr 1fr; }
   .review-detail { padding: 18px; }
   .review-fields { grid-template-columns: 1fr; gap: 12px; }
   .review-field-wide { grid-column: auto; }

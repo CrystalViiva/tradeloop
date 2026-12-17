@@ -38,6 +38,7 @@ export async function requireSupplierBusinessAccess(
 ) {
   const [membership] = await db.select({
     businessRole: businesses.businessRole,
+    verificationStatus: businesses.verificationStatus,
     membershipRole: businessMemberships.role,
   }).from(businessMemberships).innerJoin(businesses, eq(businesses.id, businessMemberships.businessId))
     .where(and(eq(businessMemberships.businessId, businessId), eq(businessMemberships.userId, userId)))
@@ -53,6 +54,8 @@ export async function requireSupplierBusinessAccess(
   if (permission === "manage_catalog") {
     const [profile] = await db.select({ businessId: supplierProfiles.businessId }).from(supplierProfiles)
       .where(eq(supplierProfiles.businessId, businessId)).limit(1);
-    if (!profile) throw new AppError(403, "Only approved suppliers can manage catalogue access.");
+    if (!profile || membership.verificationStatus !== "verified") {
+      throw new AppError(403, "Only approved, verified suppliers can manage catalogue access.");
+    }
   }
 }

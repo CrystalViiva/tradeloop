@@ -1,6 +1,6 @@
 # TradeLoop System Architecture
 
-**Status:** Current implementation and target boundaries documented at `fab4ff7`. Existing foundations are verified from source; all marketplace entities and provider integrations below are proposed future design, not implemented schema.
+**Status:** Current implementation and target boundaries are documented here. Existing foundations and Stage 2A/2B supplier workflows are implemented; demand campaigns, quotations, orders and payment/provider integrations below remain future design.
 
 ## Current application and target shape
 
@@ -43,9 +43,9 @@ For any new resource, derive tenant through its owning business and enforce memb
 
 ## Current database and target relationships
 
-Implemented Drizzle entities include Better Auth `user`, `session`, `account`, `verification`; `user_roles`, immutable `operator_role_events`; `businesses`, `business_memberships`, immutable `verification_events`; and Stage 2A `supplier_applications`, `supplier_application_events` and `supplier_profiles`. Supplier submissions are immutable revisions linked by business; event rows preserve requests, responses, decisions and profile updates. PostgreSQL checks and triggers enforce verified supplier capability, owner/admin submission, operator-only review, legal transitions, immutable history and approval-gated profile activation. No binary evidence, catalogue, campaign, quote, order or payment tables are implemented.
+Implemented Drizzle entities include Better Auth `user`, `session`, `account`, `verification`; `user_roles`, immutable `operator_role_events`; `businesses`, `business_memberships`, immutable `verification_events`; Stage 2A `supplier_applications`, `supplier_application_events` and `supplier_profiles`; and Stage 2B `supplier_catalog_terms`, `supplier_catalog_term_events`, `supplier_products`, `supplier_product_events` and `supplier_product_price_versions`. Supplier submissions are immutable revisions linked by business; event rows preserve requests, responses, decisions and profile changes. Catalogue term/product history and price versions are immutable; product writes require owner/admin membership on an approved verified supplier and every private lookup is business-scoped. PostgreSQL checks and triggers enforce legal product lifecycle, term-kind and price-version consistency. No binary evidence, product media, campaign, quote, order or payment tables are implemented.
 
-Future entities in this diagram are conceptual candidates only. Reuse the existing `businesses` and memberships rather than adding global buyer/supplier identities. Confirm cardinalities and ownership at the stage before migrations.
+Supplier products, managed catalogue terms, price versions and their audit histories are implemented in Stage 2B. Campaign, quotation, allocation, order, payment and reporting entities remain conceptual candidates only. Reuse the existing `businesses` and memberships rather than adding global buyer/supplier identities. Confirm future cardinalities and ownership at the stage before migrations.
 
 ```mermaid
 erDiagram
@@ -59,10 +59,11 @@ erDiagram
   USER ||--o{ SUPPLIER_APPLICATION_EVENT : acts
   SUPPLIER_APPLICATION ||--o| SUPPLIER_PROFILE : activates
   BUSINESS ||--o| SUPPLIER_PROFILE : may_have
-  BUSINESS ||--o{ PRODUCT : publishes
-  PRODUCT ||--o{ PRODUCT_PRICE_RECORD : priced_by
-  PRODUCT ||--o{ PRODUCT_IMAGE : illustrated_by
-  PRODUCT_CATEGORY ||--o{ PRODUCT : classifies
+  BUSINESS ||--o{ SUPPLIER_PRODUCT : publishes
+  SUPPLIER_PRODUCT ||--o{ SUPPLIER_PRODUCT_PRICE_VERSION : repriced_by
+  SUPPLIER_PRODUCT ||--o{ SUPPLIER_PRODUCT_EVENT : history
+  SUPPLIER_CATALOG_TERM ||--o{ SUPPLIER_PRODUCT : classifies_or_describes
+  SUPPLIER_CATALOG_TERM ||--o{ SUPPLIER_PRODUCT_PRICE_VERSION : currency_or_basis
   BUSINESS ||--o{ CAMPAIGN : buyer_owns
   CAMPAIGN ||--|{ CAMPAIGN_ITEM : requests
   CAMPAIGN ||--o{ CAMPAIGN_PARTICIPATION : receives
@@ -90,6 +91,7 @@ Before schema work, specify foreign keys, uniqueness, deletion/retention behavio
 - Use PostgreSQL transactions for coupled state and audit writes (already used for business create, submit and review). Commit state changes and append-only event records together.
 - Use conditional updates/row locks/serializable transactions as appropriate for campaign closure, join limits, award, quantity allocation, order creation and idempotent payment callbacks. Retry only known-safe serialization conflicts.
 - Store NGN as integer kobo (or a deliberate exact decimal plus currency if a later multi-currency decision warrants it); never use JS floating point as persisted money. Preserve quote and order term snapshots after acceptance.
+- Stage 2B catalogue prices are supplier-declared indicative amounts stored as exact `numeric(20,4)` strings with operator-managed currency and pricing-basis terms. This does not decide settlement currency or tax/fee inclusion.
 - Use idempotency keys for externally retried commands that can create contributions, orders, payment attempts or refunds. Define expiry and replay response before implementation.
 - No migration may destructively rewrite existing business, membership, role or audit data without a reviewed migration plan and backup/restore test.
 

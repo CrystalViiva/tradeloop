@@ -29,6 +29,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
   let schema: typeof import("../src/db/schema");
   let service: typeof import("../src/modules/businesses/service");
   let supplierService: typeof import("../src/modules/suppliers/service");
+  let catalogueService: typeof import("../src/modules/catalogue/service");
   let identity: typeof import("../src/modules/identity/authorization");
   let operatorRoles: typeof import("../src/modules/identity/operator-role-service");
   let eq: typeof import("drizzle-orm")["eq"];
@@ -86,6 +87,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
       import("../src/modules/identity/operator-role-service"),
       import("drizzle-orm/node-postgres/migrator"),
       import("drizzle-orm"),
+      import("../src/modules/catalogue/service"),
     ]);
     auth = imported[0].auth;
     db = imported[1].db;
@@ -95,6 +97,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     identity = imported[5];
     operatorRoles = imported[6];
     eq = imported[8].eq;
+    catalogueService = imported[9];
     await imported[7].migrate(db, { migrationsFolder: "./drizzle" });
 
     users.supplierOwner = await register("supplier-owner", { platformRole: "operator", role: "operator", isOperator: true });
@@ -427,5 +430,132 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     const concurrentHistory = await db.select().from(schema.supplierApplicationEvents)
       .where(eq(schema.supplierApplicationEvents.applicationId, concurrentApplication.id));
     expect(concurrentHistory.filter((event) => event.eventType === "approved" || event.eventType === "rejected")).toHaveLength(1);
+  }, 30_000);
+
+  it("manages supplier catalogue drafts, pricing history, publication, archiving and tenant boundaries", async () => {
+    const applicationInput = {
+      description: "A verified supplier of wholesale goods for local businesses.",
+      serviceCoverage: [{ state: "Lagos", areas: ["Ikeja"] }],
+      requestedCategories: ["Packaged foods"],
+      fulfilmentCapabilities: ["Scheduled delivery"],
+      evidenceDeclarations: [],
+    };
+    const business = await service.createBusiness(users.supplierOwner.id, businessInput("Catalogue Supplier", "supplier"));
+    await db.insert(schema.businessMemberships).values([
+      { businessId: business.id, userId: users.supplierAdmin.id, role: "admin" },
+      { businessId: business.id, userId: users.supplierMember.id, role: "member" },
+    ]);
+    await service.submitBusiness(users.supplierOwner.id, business.id);
+    await service.reviewBusiness(users.operator.id, business.id, "verified");
+    const application = await supplierService.submitSupplierApplication(users.supplierOwner.id, business.id, applicationInput);
+    await supplierService.reviewSupplierApplication(users.operator.id, application.id, "approved");
+
+    const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
+    const createTerm = (kind: "category" | "unit" | "currency" | "pricing_basis", code: string, label: string) =>
+      catalogueService.createOperatorCatalogTerm(users.operator.id, { kind, code: `${code}_${suffix}`, label });
+    const category = await createTerm("category", "GRAINS", "Grains and pulses");
+    const unit = await createTerm("unit", "BAG", "Bag");
+    const currencyCode = suffix.slice(0, 3).replace(/[0-9]/g, (digit) => String.fromCharCode(65 + Number(digit)));
+    const currency = await catalogueService.createOperatorCatalogTerm(users.operator.id, { kind: "currency", code: currencyCode, label: "Test currency" });
+    const basis = await createTerm("pricing_basis", "STATED", "Supplier-stated basis");
+    await expect(catalogueService.createOperatorCatalogTerm(users.supplierAdmin.id, {
+      kind: "category", code: `DENIED_${suffix}`, label: "Unauthorized",
+    })).rejects.toMatchObject({ status: 403 });
+    await expect(catalogueService.listOperatorCatalogTerms(users.supplierAdmin.id)).rejects.toMatchObject({ status: 403 });
+
+    const productInput = {
+      categoryTermId: category.id,
+      name: "Dried beans",
+      description: "Supplier-declared dried beans listing for wholesale buyers.",
+      unitTermId: unit.id,
+      minimumOrderQuantity: 5,
+      priceAmount: "1250.2500",
+      currencyTermId: currency.id,
+      pricingBasisTermId: basis.id,
+      declaredAvailability: "Supplier reports availability this month; contact to reconfirm.",
+    };
+    const unapproved = await service.createBusiness(users.supplierOwner.id, businessInput("Unapproved Catalogue Supplier", "supplier"));
+    await expect(catalogueService.createSupplierProduct(users.supplierOwner.id, unapproved.id, productInput))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(catalogueService.createSupplierProduct(users.supplierOwner.id, business.id, {
+      ...productInput, unitTermId: category.id,
+    })).rejects.toMatchObject({ status: 400 });
+
+    const draft = await catalogueService.createSupplierProduct(users.supplierOwner.id, business.id, productInput);
+    expect(draft).toMatchObject({ status: "draft", version: 1, priceVersion: 1, priceAmount: "1250.2500" });
+    const memberPage = await catalogueService.listSupplierProducts(users.supplierMember.id, business.id, { limit: 1, offset: 0 });
+    expect(memberPage).toMatchObject({ total: 1, limit: 1, offset: 0 });
+    expect(memberPage.products).toHaveLength(1);
+    const categorySearch = await catalogueService.listSupplierProducts(users.supplierOwner.id, business.id, {
+      limit: 20, offset: 0, q: "Grains",
+    });
+    expect(categorySearch.products.map((product) => product.id)).toContain(draft.id);
+    await expect(catalogueService.createSupplierProduct(users.supplierMember.id, business.id, productInput))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(catalogueService.getSupplierProduct(users.otherSupplierOwner.id, business.id, draft.id))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(catalogueService.updateSupplierProduct(users.operator.id, business.id, draft.id, {
+      ...productInput, expectedVersion: 1,
+    })).rejects.toMatchObject({ status: 404 });
+    await expect(catalogueService.getSupplierProduct(users.otherSupplierOwner.id, businesses.supplierB.id, draft.id))
+      .rejects.toMatchObject({ status: 404 });
+
+    const changedAvailability = "Supplier reports availability next month; contact to reconfirm.";
+    const updated = await catalogueService.updateSupplierProduct(users.supplierAdmin.id, business.id, draft.id, {
+      ...productInput, priceAmount: "1299.5000", declaredAvailability: changedAvailability, expectedVersion: 1,
+    });
+    expect(updated).toMatchObject({ version: 2, priceVersion: 2, priceAmount: "1299.5000" });
+    expect(updated.availabilityUpdatedAt.getTime()).toBeGreaterThan(draft.availabilityUpdatedAt.getTime());
+    await expect(catalogueService.updateSupplierProduct(users.supplierOwner.id, business.id, draft.id, {
+      ...productInput, expectedVersion: 1,
+    })).rejects.toMatchObject({ status: 409 });
+    const detail = await catalogueService.getSupplierProduct(users.supplierMember.id, business.id, draft.id);
+    expect(detail.prices.map((row) => [row.version, row.amount])).toEqual([[1, "1250.2500"], [2, "1299.5000"]]);
+    expect(detail.events.map((event) => event.eventType)).toEqual(["created", "updated"]);
+    await expect(catalogueService.getPublicSupplierProducts(business.id)).resolves.toEqual([]);
+
+    const published = await catalogueService.publishSupplierProduct(users.supplierOwner.id, business.id, draft.id, 2);
+    expect(published).toMatchObject({ status: "published", version: 3 });
+    const publicProducts = await catalogueService.getPublicSupplierProducts(business.id);
+    expect(publicProducts).toMatchObject([{
+      id: draft.id, name: "Dried beans", category: "Grains and pulses", unit: "Bag",
+      minimumOrderQuantity: 5,
+      indicativePrice: { amount: "1299.5000", currency: currencyCode, pricingBasis: "Supplier-stated basis", indicative: true },
+      declaredAvailability: changedAvailability,
+    }]);
+    expect(publicProducts[0]).not.toHaveProperty("businessId");
+    expect(publicProducts[0]).not.toHaveProperty("createdBy");
+    expect(publicProducts[0]).not.toHaveProperty("version");
+    expect(publicProducts[0]).not.toHaveProperty("status");
+
+    const secondDraft = await catalogueService.createSupplierProduct(users.supplierOwner.id, business.id, {
+      ...productInput, name: "Black-eyed beans",
+    });
+    await catalogueService.setOperatorCatalogTermActive(users.operator.id, category.id, false);
+    await expect(catalogueService.publishSupplierProduct(users.supplierOwner.id, business.id, secondDraft.id, 1))
+      .rejects.toMatchObject({ status: 400 });
+    await catalogueService.setOperatorCatalogTermActive(users.operator.id, category.id, true);
+
+    const raced = await Promise.allSettled([
+      catalogueService.updateSupplierProduct(users.supplierOwner.id, business.id, draft.id, {
+        ...productInput, name: "Dried beans updated A", expectedVersion: 3,
+      }),
+      catalogueService.updateSupplierProduct(users.supplierAdmin.id, business.id, draft.id, {
+        ...productInput, name: "Dried beans updated B", expectedVersion: 3,
+      }),
+    ]);
+    expect(raced.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(raced.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const [event] = await db.select().from(schema.supplierProductEvents)
+      .where(eq(schema.supplierProductEvents.productId, draft.id)).orderBy(schema.supplierProductEvents.createdAt);
+    await expect(db.$client.query("UPDATE supplier_product_events SET snapshot = '{}'::jsonb WHERE id = $1", [event.id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
+
+    const archived = await catalogueService.archiveSupplierProduct(users.supplierAdmin.id, business.id, draft.id, 4);
+    expect(archived.status).toBe("archived");
+    await expect(catalogueService.getPublicSupplierProducts(business.id)).resolves.toEqual([]);
+    await expect(catalogueService.updateSupplierProduct(users.supplierOwner.id, business.id, draft.id, {
+      ...productInput, expectedVersion: 5,
+    })).rejects.toMatchObject({ status: 409 });
   }, 30_000);
 });

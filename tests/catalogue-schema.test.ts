@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import {
+  supplierCatalogTermInput,
+  supplierProductCreateInput,
+  supplierProductListQueryInput,
+  supplierProductTransitionInput,
+  supplierProductUpdateInput,
+} from "../src/modules/catalogue/schema";
+
+const product = {
+  categoryTermId: "00000000-0000-4000-8000-000000000001",
+  name: "Dried beans",
+  description: "Supplier-declared dried beans listing for wholesale buyers.",
+  unitTermId: "00000000-0000-4000-8000-000000000002",
+  minimumOrderQuantity: 5,
+  priceAmount: "1250.25",
+  currencyTermId: "00000000-0000-4000-8000-000000000003",
+  pricingBasisTermId: "00000000-0000-4000-8000-000000000004",
+  declaredAvailability: "Supplier reports availability this month; contact to reconfirm.",
+};
+
+describe("supplier catalogue validation", () => {
+  it("accepts exact decimal price strings and positive integer quantities", () => {
+    expect(supplierProductCreateInput.parse(product)).toEqual(product);
+    expect(supplierProductCreateInput.safeParse({ ...product, priceAmount: "0" }).success).toBe(true);
+    expect(supplierProductCreateInput.safeParse({ ...product, priceAmount: "0.1250" }).success).toBe(true);
+  });
+
+  it("rejects exponent, overflow, excess precision, negative prices and fractional MOQ", () => {
+    for (const priceAmount of ["1e3", "10000000000000000", "1.12345", "-1", ".5"]) {
+      expect(supplierProductCreateInput.safeParse({ ...product, priceAmount }).success).toBe(false);
+    }
+    expect(supplierProductCreateInput.safeParse({ ...product, minimumOrderQuantity: 0 }).success).toBe(false);
+    expect(supplierProductCreateInput.safeParse({ ...product, minimumOrderQuantity: 1.5 }).success).toBe(false);
+  });
+
+  it("rejects client-supplied state, timestamp, and unknown fields", () => {
+    expect(supplierProductCreateInput.safeParse({ ...product, status: "published" }).success).toBe(false);
+    expect(supplierProductCreateInput.safeParse({ ...product, availabilityUpdatedAt: "2026-01-01" }).success).toBe(false);
+    expect(supplierProductCreateInput.safeParse({ ...product, mediaUrl: "https://example.test/item.png" }).success).toBe(false);
+    expect(supplierProductUpdateInput.safeParse({ ...product, expectedVersion: 1 }).success).toBe(true);
+    expect(supplierProductUpdateInput.safeParse({ ...product, expectedVersion: 1, status: "archived" }).success).toBe(false);
+    expect(supplierProductTransitionInput.safeParse({ expectedVersion: 1, status: "published" }).success).toBe(false);
+  });
+
+  it("uses managed terms and validates currency code shape", () => {
+    expect(supplierCatalogTermInput.safeParse({ kind: "category", code: "FOOD_GRAINS", label: "Food grains" }).success).toBe(true);
+    expect(supplierCatalogTermInput.safeParse({ kind: "currency", code: "NGN", label: "Naira" }).success).toBe(true);
+    expect(supplierCatalogTermInput.safeParse({ kind: "currency", code: "Naira", label: "Naira" }).success).toBe(false);
+    expect(supplierCatalogTermInput.safeParse({ kind: "unit", code: "KG", label: "Kilogram", conversionTo: 1000 }).success).toBe(false);
+  });
+
+  it("bounds catalogue search, filters and pagination", () => {
+    expect(supplierProductListQueryInput.parse({ limit: "20", offset: "40", status: "published", q: "beans" }))
+      .toEqual({ limit: 20, offset: 40, status: "published", q: "beans" });
+    expect(supplierProductListQueryInput.safeParse({ limit: "1000", offset: "0" }).success).toBe(false);
+    expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "-1" }).success).toBe(false);
+    expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "0", status: "active" }).success).toBe(false);
+    expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "0", q: " " }).success).toBe(false);
+  });
+});

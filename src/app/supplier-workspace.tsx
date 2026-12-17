@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui";
+import { SupplierCatalogue } from "./supplier-catalogue";
 import { DashboardRequestError, errorMessage, isRecord, requestDashboardJson } from "./dashboard-api";
 
 type BusinessContext = {
@@ -267,7 +268,7 @@ export function SupplierWorkspace({ business, canReview }: { business: BusinessC
           : applicationState === "error" ? <EmptyState title="Supplier application unavailable" description="The request failed and was not treated as an empty application." action={<Button variant="secondary" onClick={() => void refreshApplicationData()}>Retry</Button>} />
             : applicationData?.profile ? <>
               <div className="business-card__heading"><div><p className="eyebrow">APPROVED SUPPLIER</p><h3>Supplier profile</h3></div><StatusBadge status="approved" /></div>
-              <p className="business-review-copy">Activated {displayDate(applicationData.profile.activatedAt)}. Public catalogue and marketplace features are not part of this stage.</p>
+              <p className="business-review-copy">Activated {displayDate(applicationData.profile.activatedAt)}. Manage supplier profile details and product listings below.</p>
               <form key={`${business.id}-profile-${applicationData.profile.updatedAt}`} onSubmit={(event) => void saveProfile(event)} className="form-grid">
                 <label>Business description<textarea name="description" defaultValue={initialValues.description} required minLength={20} maxLength={3000} rows={4} /></label>
                 <label>States and LGAs served<textarea name="serviceCoverage" defaultValue={initialValues.serviceCoverage} required rows={4} aria-describedby="coverage-format" /></label>
@@ -312,6 +313,10 @@ export function SupplierWorkspace({ business, canReview }: { business: BusinessC
     </Card>}
 
     {business && !canManage && <Card><EmptyState title="Supplier management unavailable" description="Supplier applications are managed by business owners or administrators for businesses with supplier capability." /></Card>}
+
+    {business && (business.businessRole === "supplier" || business.businessRole === "both") && <SupplierCatalogue
+      businessId={business.id} canManage={business.membershipRole === "owner" || business.membershipRole === "admin"}
+    />}
 
     {canReview && <div className="supplier-review-section">
       <PageHeader eyebrow="OPERATOR TOOLS" title="Supplier application review" description="Review private application details. Approval activates supplier access; it does not complete external verification." action={<Button variant="secondary" disabled={queueState === "loading"} onClick={() => void refreshQueue()}>{queueState === "loading" ? "Refreshing…" : "Refresh queue"}</Button>} />
