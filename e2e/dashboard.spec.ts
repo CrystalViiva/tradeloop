@@ -141,7 +141,7 @@ test("operator review opens full details and refreshes the queue after a confirm
   await expect(page.getByRole("heading", { name: "Welcome back, Review" })).toBeVisible();
   await page.getByRole("link", { name: "Review queue" }).click();
   await page.getByRole("button", { name: "View application" }).click();
-  await expect(page.getByRole("heading", { name: "Review Demo Supplies" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review Demo Supplies", level: 2 })).toBeVisible();
   await expect(page.getByText("RC123456")).toBeVisible();
   await expect(page.getByText("Ada Nwosu · No note")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reject application" })).toBeDisabled();

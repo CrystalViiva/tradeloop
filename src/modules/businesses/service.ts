@@ -93,6 +93,11 @@ export async function submitBusiness(userId: string, businessId: string) {
 }
 
 export async function reviewBusiness(operatorId: string, businessId: string, decision: "verified" | "rejected", note?: string) {
+  const normalizedNote = note?.trim();
+  if (decision === "rejected" && (!normalizedNote || normalizedNote.length < 5)) {
+    throw new AppError(400, "A rejection reason of at least five characters is required.");
+  }
+
   return db.transaction(async (tx) => {
     const [operator] = await tx.select({ id: userRoles.id }).from(userRoles)
       .where(and(eq(userRoles.userId, operatorId), eq(userRoles.role, "operator"))).limit(1);
@@ -100,17 +105,16 @@ export async function reviewBusiness(operatorId: string, businessId: string, dec
     const [business] = await tx.select().from(businesses).where(eq(businesses.id, businessId)).limit(1);
     if (!business) throw new AppError(404, "Business not found.");
     if (!canReviewBusiness(true, business.verificationStatus)) throw new AppError(409, "Only pending applications can be reviewed.");
-    if (decision === "rejected" && !note) throw new AppError(400, "A rejection reason is required.");
     const now = new Date();
     const [updated] = await tx.update(businesses).set({
       verificationStatus: decision,
       reviewedAt: now,
       reviewedBy: operatorId,
-      rejectionReason: decision === "rejected" ? note : null,
+      rejectionReason: decision === "rejected" ? normalizedNote : null,
       updatedAt: now,
     }).where(and(eq(businesses.id, businessId), eq(businesses.verificationStatus, "pending"))).returning(businessProjection);
     if (!updated) throw new AppError(409, "This application was reviewed by another operator.");
-    await tx.insert(verificationEvents).values({ businessId, actorId: operatorId, fromStatus: "pending", toStatus: decision, note: note ?? null });
+    await tx.insert(verificationEvents).values({ businessId, actorId: operatorId, fromStatus: "pending", toStatus: decision, note: normalizedNote ?? null });
     return updated;
   });
 }

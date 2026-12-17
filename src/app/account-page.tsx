@@ -609,7 +609,7 @@ export default function AccountPage({ market }: { market: { country: string; cur
                 : pending.length ? <div className="business-list-grid">{pending.map((business) => <Card key={business.id} className="business-card">
             <div className="business-card__heading"><div><h3>{business.name}</h3><p>{business.category} · {business.state}</p></div><StatusBadge status="pending" /></div>
             <div className="role-row"><RoleBadge role={business.businessRole} /><span className="business-location">Submitted {business.submittedAt ? new Date(business.submittedAt).toLocaleDateString("en-NG") : "date unavailable"}</span></div>
-            <Button variant="secondary" disabled={detailLoad === "loading"} onClick={() => void loadReviewDetail(business.id)}>{selectedReviewId === business.id ? "Refresh application details" : "View application"}</Button>
+            <Button variant="secondary" disabled={detailLoad === "loading"} onClick={() => void loadReviewDetail(business.id)}>{selectedReviewId === business.id && detailLoad === "available" && reviewDetail?.business.id === business.id ? "Refresh application details" : "View application"}</Button>
           </Card>)}</div> : <Card><EmptyState title="No profiles awaiting review" description="New submissions will appear here." /></Card>}
 
           {selectedReviewId && <div className="review-detail-wrap" aria-live="polite">
