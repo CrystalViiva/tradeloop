@@ -71,7 +71,7 @@ Sources: [Mercur repository](https://github.com/mercurjs/mercur), [Mercur produc
 
 1. Which Nigerian business segments and product categories have concentrated, repeat demand that can support reliable campaigns?
 2. Should campaign commitments be cancellable until close, after award, or only under specific supplier failure conditions?
-3. Who collects buyer payments, holds or transfers funds, pays suppliers, and handles refunds under the chosen MTN MoMo PSB product and applicable operating model?
+3. Which provider-independent payment model should TradeLoop adopt for conventional and optional crypto methods: who collects buyer payments, holds or transfers funds, pays suppliers, and handles refunds? Evaluate provider direct settlement, marketplace split settlement, custody/licensing implications, fees, FX, jurisdictions and operational responsibilities without assuming a provider or asset.
 4. What supplier quote fields are necessary for comparable landed costs, including delivery area, packaging, taxes, substitutions, and price validity?
 5. What proof of receipt and dispute window do buyers and suppliers need?
 6. Which baseline is fair for a savings calculation: recent buyer spend, public list price, or a contemporaneous non-aggregated quote?

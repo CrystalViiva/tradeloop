@@ -44,7 +44,8 @@ Buyer / Supplier / Operator browser
    Identity  Procurement  Money & integrations
        |       |        |       \
        +-------+--------+     Provider adapters
-                 |             - MTN MoMo PSB (future verified adapter)
+                 |             - conventional payment adapters (future, provider-independent)
+                 |             - cryptocurrency payment adapters (future, subject to decisions)
         PostgreSQL + Drizzle   - notifications (future)
 ```
 
@@ -83,13 +84,13 @@ Modules may use other module interfaces/use cases, but should not reach into ano
 
 Use Better Auth for credential/session lifecycle, configured with secure cookies and PostgreSQL persistence. Use its organization capabilities only where they fit the reviewed release; otherwise implement a narrow TradeLoop membership model in the application schema. A session proves identity, not access to a buyer, supplier, or order. Every use case must check role and resource membership on the server. Operator permissions should be explicit and auditable. Keep authentication provider internals behind a small application boundary so a later change does not spread through procurement logic.
 
-MFA, phone verification, business KYC, and account recovery policy need product/security decisions before production. Never log passwords, session tokens, MoMo credentials, or unredacted payment payloads.
+MFA, phone verification, business KYC, and account recovery policy need product/security decisions before production. Never log passwords, session tokens, payment credentials, signing secrets, or unredacted payment payloads.
 
 ## Payments and reconciliation boundary
 
-Define a provider interface for payment initiation, status lookup, callback verification, and supported reversal/refund actions. The MVP can implement MTN MoMo PSB only after the team has provider documentation and sandbox/production access. Use an explicit state machine and retain provider references for each attempt. A callback is an untrusted input until verified; handling must be idempotent.
+Define a provider-independent orchestration interface for payment initiation, status lookup, callback/event verification, and supported reversal/refund actions. Approved conventional methods (including bank transfer, debit/credit cards, gateways/PSPs and other local or international services) and optional cryptocurrency services should be isolated in replaceable adapters. Do not require a particular provider, coin, stablecoin, network or wallet; any direct wallet route remains a future decision. Use explicit method-specific state transitions, preserve provider and blockchain references, and make verified event handling idempotent.
 
-The internal payment record and reconciliation model must not claim that a provider settled funds. Distinguish initiated, pending, confirmed, failed, reversed/refunded, and reconciliation-needed states according to the provider's verified contract. Reconcile provider references and amounts with buyer allocations and supplier payable/commission calculations before marking a procurement fully settled. No payment adapter or live behavior is part of Stage 0.
+The internal payment record and reconciliation model must not claim that a provider settled funds. Distinguish authorization, payment confirmation, settlement and supplier payout; they require separate evidence. Track initiation, pending/unknown, confirmed, failed, reversed/refunded and reconciliation-needed states according to verified method contracts. For crypto, track rate evidence, amount expiry, asset/network, transaction references and required blockchain confirmations. Reconcile references, amounts, fees and settlement with buyer allocations and supplier payable/commission calculations. Adding or removing a provider must not rewrite procurement workflows. No payment adapter or live behavior is part of Stage 0.
 
 ## Testing strategy
 
@@ -109,7 +110,7 @@ Stage 1A adds unit and browser smoke tests for identity/business foundations. Br
 
 **Implemented in Stage 1A:** npm package manager; version-locked dependencies; identity tables, business membership and verification model; internal operator provisioning command; local PostgreSQL Compose configuration; Nigeria market defaults.
 
-**Still open:** hosting and production database provider; detailed campaign commitment/cancellation rules; product and unit normalization policy; payment flow and settlement responsibilities with MTN MoMo PSB; fee/tax treatment; buyer approval limits; delivery and proof-of-receipt process; data retention, MFA, email delivery and incident operations.
+**Still open:** hosting and production database provider; detailed campaign commitment/cancellation rules; product and unit normalization policy; all payment provider/method and settlement decisions; custody and marketplace split settlement; crypto processor vs direct wallet, supported assets/networks, supplier crypto vs fiat, fees and FX; refund/dispute/chargeback responsibilities; licensing and regulatory obligations; supported countries and currencies; fee/tax treatment; buyer approval limits; delivery and proof-of-receipt process; data retention, MFA, email delivery and incident operations.
 
 ## Technical references
 

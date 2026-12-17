@@ -32,8 +32,8 @@ The first usable release should support a bounded, auditable procurement journey
 4. **Competitive supplier quotations:** an authorized buyer or operator requests offers from multiple eligible suppliers; suppliers submit price, quantity tiers, availability, lead time, delivery terms, and expiry.
 5. **Individual buyer allocations:** campaign quantities and awarded costs are allocated to named business buyers, with clear revisions and confirmation before commitment.
 6. **Multi-supplier fulfilment:** an accepted campaign can create supplier-specific orders and buyer-specific allocation lines, with supplier and delivery statuses tracked separately.
-7. **MTN MoMo PSB payment integration:** provide a real provider adapter for supported collection and transaction-status flows, after sandbox and production access, callback verification, reconciliation behavior, and operational readiness have been implemented and verified. Stage 0 has no such integration.
-8. **Financial reconciliation and records:** persist payment attempts and provider references, allocations, refunds, fees, commissions, supplier payable amounts, settlements, and operator adjustments as linked business records. Make unmatched items visible for review.
+7. **Provider-independent payments (future Stage 5, outside the MVP):** preserve an orchestration boundary that can integrate approved conventional payment services and, if selected, cryptocurrency payment services through replaceable adapters. No provider, method, crypto asset, blockchain network or wallet is mandatory; there is no live integration in Stage 0.
+8. **Financial reconciliation and records (future Stage 5, outside the MVP):** when Stage 5 is approved, persist payment attempts and references, allocations, refunds, fees, commissions, supplier payable amounts, settlement and payout evidence, and operator adjustments as linked business records. Make unmatched items visible for review; authorization, payment confirmation, settlement and supplier payout are distinct.
 9. **Supplier performance and marketplace commissions:** track supplier response, fulfilment, and dispute measures; calculate disclosed platform commissions from explicit rules and retain the calculation basis. The initial supplier dashboard is limited to offers, quotes, orders, and financial summaries.
 10. **Measurable procurement savings:** show the buyer a baseline, awarded goods cost, delivery and platform charges, and resulting savings with the comparison method stated.
 
@@ -45,7 +45,7 @@ These are future options, not Stage 0 or MVP promises:
 
 - Predictive demand forecasts, automatic product equivalence, and intelligent supplier matching beyond deterministic rules.
 - Recurring procurement plans, standing orders, and configurable buyer approval chains.
-- Supplier financing, buyer credit, escrow or split settlement, and additional payment providers.
+- Supplier financing, buyer credit, escrow or split settlement, and provider-specific payment integrations beyond an approved provider-independent foundation.
 - Automated multi-stop logistics optimization, shipment tracking integrations, and broader geographic coverage.
 - Supplier self-service onboarding with automated verification, richer seller analytics, and advanced commission plans.
 - ERP/accounting integrations, electronic invoicing automation, and broader procurement analytics.
@@ -81,4 +81,4 @@ Baselines and targets should be set after pilot data is available; this document
 
 ## Explicit Stage 0 exclusions
 
-Stage 0 delivers project initialization and documentation only. It does not implement the above workflows, connect to MTN MoMo PSB, process real payments, verify supplier accounts, or make a live integration claim. Credentials and secrets must stay outside Git.
+Stage 0 delivers project initialization and documentation only. It does not implement the above workflows, integrate payment providers, process real payments, verify supplier accounts, or make a live integration claim. Credentials and secrets must stay outside Git.
