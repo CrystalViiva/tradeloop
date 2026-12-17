@@ -1,10 +1,12 @@
 import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import {
   businesses,
   businessMemberships,
   supplierCatalogTerms,
   supplierCatalogTermEvents,
+  supplierApplications,
   supplierProductEvents,
   supplierProductPriceVersions,
   supplierProducts,
@@ -13,12 +15,18 @@ import {
 } from "@/db/schema";
 import { requireOperator, requireSupplierBusinessAccess } from "@/modules/identity/authorization";
 import { AppError } from "@/shared/errors";
-import type { SupplierCatalogTermInput, SupplierProductFieldsInput, SupplierProductListQuery, SupplierProductUpdateInput } from "./schema";
+import type { MarketplaceProductQuery, SupplierCatalogTermInput, SupplierProductFieldsInput, SupplierProductListQuery, SupplierProductUpdateInput } from "./schema";
 
 type ProductRow = typeof supplierProducts.$inferSelect;
 type ProductFields = SupplierProductFieldsInput;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Transaction;
+const publicUnitTerm = alias(supplierCatalogTerms, "unit_term");
+const publicCurrencyTerm = alias(supplierCatalogTerms, "currency_term");
+const publicPricingBasisTerm = alias(supplierCatalogTerms, "pricing_basis_term");
+const countUnitTerm = alias(supplierCatalogTerms, "unit_count");
+const countCurrencyTerm = alias(supplierCatalogTerms, "currency_count");
+const countPricingBasisTerm = alias(supplierCatalogTerms, "basis_count");
 
 function productSnapshot(product: ProductRow) {
   return {
@@ -363,9 +371,12 @@ export async function archiveSupplierProduct(actorId: string, businessId: string
 /** Public catalogue projection for one approved supplier only; no drafts or private business data. */
 export async function getPublicSupplierProducts(businessId: string) {
   const [eligible] = await db.select({ id: supplierProfiles.businessId, businessRole: businesses.businessRole })
-    .from(supplierProfiles).innerJoin(businesses, eq(supplierProfiles.businessId, businesses.id))
+    .from(supplierProfiles)
+    .innerJoin(supplierApplications, eq(supplierProfiles.applicationId, supplierApplications.id))
+    .innerJoin(businesses, eq(supplierProfiles.businessId, businesses.id))
     .where(and(
       eq(supplierProfiles.businessId, businessId),
+      eq(supplierApplications.status, "approved"),
       eq(businesses.verificationStatus, "verified"),
     )).limit(1);
   if (!eligible || (eligible.businessRole !== "supplier" && eligible.businessRole !== "both")) {
@@ -393,4 +404,165 @@ export async function getPublicSupplierProducts(businessId: string) {
       availabilityUpdatedAt: product.availabilityUpdatedAt,
       publishedAt: product.publishedAt,
     }));
+}
+
+function publicMarketplaceFilters(options: MarketplaceProductQuery, productId?: string) {
+  const filters = [
+    eq(supplierProducts.status, "published" as const),
+    eq(supplierApplications.status, "approved" as const),
+    eq(businesses.verificationStatus, "verified" as const),
+    inArray(businesses.businessRole, ["supplier", "both"] as const),
+    eq(supplierCatalogTerms.active, true),
+  ];
+  if (productId) filters.push(eq(supplierProducts.id, productId));
+  if (options.categoryId) filters.push(eq(supplierProducts.categoryTermId, options.categoryId));
+  if (options.q) {
+    const escaped = options.q.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
+    filters.push(or(
+      ilike(supplierProducts.name, pattern),
+      ilike(supplierProducts.description, pattern),
+      ilike(businesses.name, pattern),
+      ilike(supplierCatalogTerms.label, pattern),
+    )!);
+  }
+  if (options.state) {
+    filters.push(sql<boolean>`exists (
+      select 1 from jsonb_array_elements(${supplierProfiles.serviceCoverage}) as coverage
+      where lower(coverage->>'state') = lower(${options.state})
+    )`);
+  }
+  if (options.lga) {
+    filters.push(sql<boolean>`exists (
+      select 1 from jsonb_array_elements(${supplierProfiles.serviceCoverage}) as coverage
+      cross join lateral jsonb_array_elements_text(coalesce(coverage->'areas', '[]'::jsonb)) as area
+      where lower(area) = lower(${options.lga})
+        ${options.state ? sql`and lower(coverage->>'state') = lower(${options.state})` : sql``}
+    )`);
+  }
+  return and(...filters);
+}
+
+function publicProductProjection(product: {
+  id: string; businessId: string; businessName: string; name: string; description: string;
+  category: string; unit: string; minimumOrderQuantity: number; priceAmount: string;
+  currency: string; pricingBasis: string; declaredAvailability: string;
+  availabilityUpdatedAt: Date; publishedAt: Date | null;
+}) {
+  return {
+    id: product.id,
+    name: product.name,
+    description: product.description,
+    category: product.category,
+    unit: product.unit,
+    minimumOrderQuantity: product.minimumOrderQuantity,
+    indicativePrice: {
+      amount: product.priceAmount,
+      currency: product.currency,
+      pricingBasis: product.pricingBasis,
+      indicative: true as const,
+    },
+    declaredAvailability: product.declaredAvailability,
+    availabilityUpdatedAt: product.availabilityUpdatedAt,
+    publishedAt: product.publishedAt,
+    supplier: { businessId: product.businessId, businessName: product.businessName },
+  };
+}
+
+/** Search only published listings with an active approved supplier and active public terms. */
+export async function searchPublicMarketplaceProducts(options: MarketplaceProductQuery) {
+  if (options.categoryId) {
+    const [category] = await db.select({ id: supplierCatalogTerms.id }).from(supplierCatalogTerms)
+      .where(and(
+        eq(supplierCatalogTerms.id, options.categoryId),
+        eq(supplierCatalogTerms.kind, "category"),
+        eq(supplierCatalogTerms.active, true),
+      )).limit(1);
+    if (!category) throw new AppError(400, "Choose an active managed product category.");
+  }
+  const where = publicMarketplaceFilters(options);
+  const base = db.select({
+    id: supplierProducts.id,
+    businessId: supplierProducts.businessId,
+    businessName: businesses.name,
+    name: supplierProducts.name,
+    description: supplierProducts.description,
+    category: supplierCatalogTerms.label,
+    unit: publicUnitTerm.label,
+    minimumOrderQuantity: supplierProducts.minimumOrderQuantity,
+    priceAmount: supplierProducts.priceAmount,
+    currency: publicCurrencyTerm.code,
+    pricingBasis: publicPricingBasisTerm.label,
+    declaredAvailability: supplierProducts.declaredAvailability,
+    availabilityUpdatedAt: supplierProducts.availabilityUpdatedAt,
+    publishedAt: supplierProducts.publishedAt,
+  }).from(supplierProducts);
+  const query = base
+    .innerJoin(supplierProfiles, eq(supplierProducts.businessId, supplierProfiles.businessId))
+    .innerJoin(supplierApplications, eq(supplierProfiles.applicationId, supplierApplications.id))
+    .innerJoin(businesses, eq(supplierProducts.businessId, businesses.id))
+    .innerJoin(supplierCatalogTerms, and(eq(supplierProducts.categoryTermId, supplierCatalogTerms.id), eq(supplierCatalogTerms.kind, "category")))
+    .innerJoin(publicUnitTerm, and(eq(publicUnitTerm.id, supplierProducts.unitTermId), eq(publicUnitTerm.kind, "unit"), eq(publicUnitTerm.active, true)))
+    .innerJoin(publicCurrencyTerm, and(eq(publicCurrencyTerm.id, supplierProducts.currencyTermId), eq(publicCurrencyTerm.kind, "currency"), eq(publicCurrencyTerm.active, true)))
+    .innerJoin(publicPricingBasisTerm, and(eq(publicPricingBasisTerm.id, supplierProducts.pricingBasisTermId), eq(publicPricingBasisTerm.kind, "pricing_basis"), eq(publicPricingBasisTerm.active, true)))
+    .where(where);
+  const rows = await query.orderBy(asc(supplierProducts.name), asc(businesses.name), asc(supplierProducts.id))
+    .limit(options.pageSize).offset((options.page - 1) * options.pageSize);
+  const countRows = await db.select({ total: count() }).from(supplierProducts)
+    .innerJoin(supplierProfiles, eq(supplierProducts.businessId, supplierProfiles.businessId))
+    .innerJoin(supplierApplications, eq(supplierProfiles.applicationId, supplierApplications.id))
+    .innerJoin(businesses, eq(supplierProducts.businessId, businesses.id))
+    .innerJoin(supplierCatalogTerms, and(
+      eq(supplierProducts.categoryTermId, supplierCatalogTerms.id), eq(supplierCatalogTerms.kind, "category"),
+    ))
+    .innerJoin(countUnitTerm, and(eq(countUnitTerm.id, supplierProducts.unitTermId), eq(countUnitTerm.kind, "unit"), eq(countUnitTerm.active, true)))
+    .innerJoin(countCurrencyTerm, and(eq(countCurrencyTerm.id, supplierProducts.currencyTermId), eq(countCurrencyTerm.kind, "currency"), eq(countCurrencyTerm.active, true)))
+    .innerJoin(countPricingBasisTerm, and(eq(countPricingBasisTerm.id, supplierProducts.pricingBasisTermId), eq(countPricingBasisTerm.kind, "pricing_basis"), eq(countPricingBasisTerm.active, true)))
+    .where(where);
+  const [{ total }] = countRows;
+  return {
+    products: rows.map(publicProductProjection),
+    page: options.page,
+    pageSize: options.pageSize,
+    total,
+    totalPages: Math.ceil(total / options.pageSize),
+  };
+}
+
+export async function getPublicMarketplaceProduct(productId: string) {
+  const options: MarketplaceProductQuery = { page: 1, pageSize: 1 };
+  const where = publicMarketplaceFilters(options, productId);
+  const [product] = await db.select({
+    id: supplierProducts.id,
+    businessId: supplierProducts.businessId,
+    businessName: businesses.name,
+    name: supplierProducts.name,
+    description: supplierProducts.description,
+    category: supplierCatalogTerms.label,
+    unit: publicUnitTerm.label,
+    minimumOrderQuantity: supplierProducts.minimumOrderQuantity,
+    priceAmount: supplierProducts.priceAmount,
+    currency: publicCurrencyTerm.code,
+    pricingBasis: publicPricingBasisTerm.label,
+    declaredAvailability: supplierProducts.declaredAvailability,
+    availabilityUpdatedAt: supplierProducts.availabilityUpdatedAt,
+    publishedAt: supplierProducts.publishedAt,
+  }).from(supplierProducts)
+    .innerJoin(supplierProfiles, eq(supplierProducts.businessId, supplierProfiles.businessId))
+    .innerJoin(supplierApplications, eq(supplierProfiles.applicationId, supplierApplications.id))
+    .innerJoin(businesses, eq(supplierProducts.businessId, businesses.id))
+    .innerJoin(supplierCatalogTerms, and(eq(supplierProducts.categoryTermId, supplierCatalogTerms.id), eq(supplierCatalogTerms.kind, "category")))
+    .innerJoin(publicUnitTerm, and(eq(publicUnitTerm.id, supplierProducts.unitTermId), eq(publicUnitTerm.kind, "unit"), eq(publicUnitTerm.active, true)))
+    .innerJoin(publicCurrencyTerm, and(eq(publicCurrencyTerm.id, supplierProducts.currencyTermId), eq(publicCurrencyTerm.kind, "currency"), eq(publicCurrencyTerm.active, true)))
+    .innerJoin(publicPricingBasisTerm, and(eq(publicPricingBasisTerm.id, supplierProducts.pricingBasisTermId), eq(publicPricingBasisTerm.kind, "pricing_basis"), eq(publicPricingBasisTerm.active, true)))
+    .where(where).limit(1);
+  if (!product) throw new AppError(404, "Product listing not found.");
+  return publicProductProjection(product);
+}
+
+export async function listPublicMarketplaceCategories() {
+  return db.select({ id: supplierCatalogTerms.id, label: supplierCatalogTerms.label })
+    .from(supplierCatalogTerms)
+    .where(and(eq(supplierCatalogTerms.kind, "category"), eq(supplierCatalogTerms.active, true)))
+    .orderBy(asc(supplierCatalogTerms.label), asc(supplierCatalogTerms.id));
 }

@@ -545,6 +545,84 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     expect(publicProducts[0]).not.toHaveProperty("version");
     expect(publicProducts[0]).not.toHaveProperty("status");
 
+    const marketplaceResults = await catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, q: "beans" });
+    expect(marketplaceResults).toMatchObject({ page: 1, pageSize: 10, total: 1, totalPages: 1 });
+    expect(marketplaceResults.products).toMatchObject([{
+      id: draft.id,
+      name: "Dried beans",
+      supplier: { businessId: business.id, businessName: "Catalogue Supplier" },
+      indicativePrice: { amount: "1299.5000", currency: currencyCode, indicative: true },
+    }]);
+    expect(marketplaceResults.products[0]).not.toHaveProperty("createdBy");
+    expect(marketplaceResults.products[0]).not.toHaveProperty("status");
+    expect(marketplaceResults.products[0]).not.toHaveProperty("version");
+    expect(marketplaceResults.products[0].supplier).not.toHaveProperty("address");
+    await expect(catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, q: "beans", state: "Ogun" }))
+      .resolves.toMatchObject({ total: 0, products: [] });
+    await expect(catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, q: "beans", state: "LAGOS", lga: "ikeja" }))
+      .resolves.toMatchObject({ total: 1, products: [expect.objectContaining({ id: draft.id })] });
+    await expect(catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, categoryId: category.id }))
+      .resolves.toMatchObject({ total: 1, products: [expect.objectContaining({ id: draft.id })] });
+    await expect(catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, categoryId: crypto.randomUUID() }))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(catalogueService.searchPublicMarketplaceProducts({ page: 1, pageSize: 10, q: "no-such-product" }))
+      .resolves.toMatchObject({ total: 0, totalPages: 0, products: [] });
+    await expect(catalogueService.getPublicMarketplaceProduct(draft.id)).resolves.toMatchObject({
+      id: draft.id, supplier: { businessId: business.id },
+    });
+    await expect(catalogueService.getPublicMarketplaceProduct(crypto.randomUUID())).rejects.toMatchObject({ status: 404 });
+    await expect(catalogueService.listPublicMarketplaceCategories()).resolves.toEqual(expect.arrayContaining([
+      { id: category.id, label: "Grains and pulses" },
+    ]));
+
+    const [marketplaceProductsRoute, marketplaceCategoriesRoute, marketplaceProductRoute, supplierStorefrontRoute] = await Promise.all([
+      import("../src/app/api/marketplace/products/route"),
+      import("../src/app/api/marketplace/categories/route"),
+      import("../src/app/api/marketplace/products/[productId]/route"),
+      import("../src/app/api/suppliers/[businessId]/route"),
+    ]);
+    const anonymousSearchResponse = await marketplaceProductsRoute.GET(
+      new Request("http://localhost/api/marketplace/products?q=beans"),
+    );
+    expect(anonymousSearchResponse.status).toBe(200);
+    const anonymousSearch = await anonymousSearchResponse.json() as { products: Array<Record<string, unknown>> };
+    expect(anonymousSearch.products).toEqual(expect.arrayContaining([expect.objectContaining({ id: draft.id })]));
+    expect(anonymousSearch.products[0]).not.toHaveProperty("createdBy");
+    expect(anonymousSearch.products[0]).not.toHaveProperty("status");
+    expect(anonymousSearch.products[0].supplier).not.toHaveProperty("address");
+
+    const anonymousCategoriesResponse = await marketplaceCategoriesRoute.GET();
+    expect(anonymousCategoriesResponse.status).toBe(200);
+    expect(await anonymousCategoriesResponse.json()).toMatchObject({ categories: expect.arrayContaining([
+      { id: category.id, label: "Grains and pulses" },
+    ]) });
+
+    const anonymousDetailResponse = await marketplaceProductRoute.GET(
+      new Request(`http://localhost/api/marketplace/products/${draft.id}`),
+      { params: Promise.resolve({ productId: draft.id }) },
+    );
+    expect(anonymousDetailResponse.status).toBe(200);
+    const anonymousDetail = await anonymousDetailResponse.json() as {
+      product: Record<string, unknown>;
+      supplier: Record<string, unknown>;
+    };
+    expect(anonymousDetail.product).toMatchObject({ id: draft.id, name: "Dried beans" });
+    expect(anonymousDetail.supplier).toMatchObject({ businessName: "Catalogue Supplier", supplierStatus: "approved" });
+    for (const privateField of ["email", "phone", "address", "application", "evidenceDeclarations", "internalNotes"]) {
+      expect(anonymousDetail.supplier).not.toHaveProperty(privateField);
+    }
+
+    const anonymousStorefrontResponse = await supplierStorefrontRoute.GET(
+      new Request(`http://localhost/api/suppliers/${business.id}`),
+      { params: Promise.resolve({ businessId: business.id }) },
+    );
+    expect(anonymousStorefrontResponse.status).toBe(200);
+    const anonymousStorefront = await anonymousStorefrontResponse.json() as { supplier: Record<string, unknown> };
+    expect(anonymousStorefront.supplier).toMatchObject({ businessName: "Catalogue Supplier", supplierStatus: "approved" });
+    for (const privateField of ["email", "phone", "address", "application", "evidenceDeclarations", "internalNotes", "members"]) {
+      expect(anonymousStorefront.supplier).not.toHaveProperty(privateField);
+    }
+
     const secondDraft = await catalogueService.createSupplierProduct(users.supplierOwner.id, business.id, {
       ...productInput, name: "Black-eyed beans",
     });

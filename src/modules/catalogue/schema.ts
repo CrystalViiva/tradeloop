@@ -40,6 +40,17 @@ export const supplierProductListQueryInput = z.object({
   q: z.string().trim().min(1).max(100).optional(),
 }).strict();
 
+export const marketplaceProductQueryInput = z.object({
+  q: z.string().trim().min(1).max(100).optional(),
+  categoryId: z.uuid().optional(),
+  state: z.string().trim().min(1).max(100).optional(),
+  lga: z.string().trim().min(1).max(100).optional(),
+  page: z.coerce.number().int().min(1).max(20_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+}).strict();
+
+export type MarketplaceProductQuery = z.infer<typeof marketplaceProductQueryInput>;
+
 export type SupplierCatalogTermInput = z.infer<typeof supplierCatalogTermInput>;
 export type SupplierProductFieldsInput = z.infer<typeof supplierProductFieldsInput>;
 export type SupplierProductUpdateInput = z.infer<typeof supplierProductUpdateInput>;

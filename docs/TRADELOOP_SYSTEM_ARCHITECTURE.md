@@ -47,6 +47,8 @@ Implemented Drizzle entities include Better Auth `user`, `session`, `account`, `
 
 Supplier products, managed catalogue terms, price versions and their audit histories are implemented in Stage 2B. Campaign, quotation, allocation, order, payment and reporting entities remain conceptual candidates only. Reuse the existing `businesses` and memberships rather than adding global buyer/supplier identities. Confirm future cardinalities and ownership at the stage before migrations.
 
+Stage 2C marketplace discovery is a read model over existing supplier products, active catalogue terms, supplier profiles/applications and businesses. Search and product detail queries require `published` product status, active terms, an approved supplier application, verified business status and supplier/both capability. Anonymous visitors may use these read endpoints and storefront views; responses use explicit product/supplier allow-lists and do not expose event history, application records, verification documents, personal account information, internal records or private contact details. Search has bounded pagination and stable alphabetical order; coverage filters compare supplier-declared state/area text without geocoding. No search schema, migration, index or external service was added. All buyer actions require authentication and server-side buyer/both business membership and action authorization. No enquiry, expression-of-interest, campaign or procurement action endpoint is implemented in Stage 2C. Ranking, location policy, availability freshness, moderation, sponsorship and enquiry abuse/routing also remain open. No quotation, order, inventory or payment functionality is implemented.
+
 ```mermaid
 erDiagram
   USER ||--o{ BUSINESS_MEMBERSHIP : joins

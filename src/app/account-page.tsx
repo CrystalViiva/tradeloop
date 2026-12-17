@@ -85,13 +85,14 @@ function BrandLogo({ light = false }: { light?: boolean }) {
   </a>;
 }
 
-function Icon({ name }: { name: "overview" | "businesses" | "account" | "reviews" | "suppliers" }) {
+function Icon({ name }: { name: "overview" | "businesses" | "account" | "reviews" | "suppliers" | "marketplace" }) {
   const paths = {
     overview: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     businesses: <><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5" /><path d="M9 9h.01M15 9h.01" /></>,
     account: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
     reviews: <><path d="M4 5h16v14H4z" /><path d="m8 12 2.5 2.5L16 9" /></>,
     suppliers: <><path d="M3 20h18M5 20V8l7-5 7 5v12" /><path d="M9 20v-6h6v6M9 9h.01M15 9h.01" /></>,
+    marketplace: <><path d="M4 7h16l1 4H3l1-4Z" /><path d="M5 11v9h14v-9M9 20v-5h6v5" /><path d="M7 7V4h10v3" /></>,
   };
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
@@ -493,6 +494,7 @@ export default function AccountPage({ market }: { market: { country: string; cur
           aria-current={section === item.id ? "page" : undefined} onClick={() => navigateTo(item.id)}>
           <Icon name={item.icon} /><span>{item.label}</span>{item.id === "reviews" && reviewLoad === "available" && pending.length > 0 && <span className="nav-count">{pending.length}</span>}
         </a>)}
+        <a href="/marketplace"><Icon name="marketplace" /><span>Discover products</span></a>
       </nav>
       <div className="sidebar-spacer" />
       <div className="sidebar-account">

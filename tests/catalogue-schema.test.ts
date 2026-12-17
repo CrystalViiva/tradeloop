@@ -6,6 +6,7 @@ import {
   supplierProductListQueryInput,
   supplierProductTransitionInput,
   supplierProductUpdateInput,
+  marketplaceProductQueryInput,
 } from "../src/modules/catalogue/schema";
 
 const product = {
@@ -65,5 +66,16 @@ describe("supplier catalogue validation", () => {
     expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "-1" }).success).toBe(false);
     expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "0", status: "active" }).success).toBe(false);
     expect(supplierProductListQueryInput.safeParse({ limit: "20", offset: "0", q: " " }).success).toBe(false);
+  });
+
+  it("validates and bounds public marketplace search without accepting unknown filters", () => {
+    expect(marketplaceProductQueryInput.parse({ q: "  beans_10%  ", categoryId: product.categoryTermId, state: " Lagos ", lga: "Ikeja", page: "2", pageSize: "12" }))
+      .toEqual({ q: "beans_10%", categoryId: product.categoryTermId, state: "Lagos", lga: "Ikeja", page: 2, pageSize: 12 });
+    expect(marketplaceProductQueryInput.parse({})).toEqual({ page: 1, pageSize: 20 });
+    expect(marketplaceProductQueryInput.safeParse({ page: "20001" }).success).toBe(false);
+    expect(marketplaceProductQueryInput.safeParse({ pageSize: "51" }).success).toBe(false);
+    expect(marketplaceProductQueryInput.safeParse({ state: "x".repeat(101) }).success).toBe(false);
+    expect(marketplaceProductQueryInput.safeParse({ categoryId: "not-a-uuid" }).success).toBe(false);
+    expect(marketplaceProductQueryInput.safeParse({ sort: "price" }).success).toBe(false);
   });
 });
