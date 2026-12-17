@@ -1,0 +1,50 @@
+# TradeLoop Development Roadmap
+
+**Status checked:** local `main` and `origin/main` both at `fab4ff7a53f85a001d3651ee65d787ec7f3b07f8`; clean at inspection. This is the roadmap and implementation evidence as of that commit, not a claim that planned work exists.
+
+## Stage map
+
+| Stage | Scope | Repository status at `fab4ff7` | Dependencies / exit gate |
+|---|---|---|---|
+| 1A — Foundation and accounts | Authentication, business accounts/membership, roles/capabilities and verification foundation | Implemented. Source, migrations and tests present. External business checks, invitations, email delivery and production configuration absent. | Foundation for all later work. |
+| 1B — Dashboard and brand identity | Responsive dashboard, business management and operator review foundation | Implemented and included in history. | Stage 1A. |
+| 1B.1 — Quality and operator review hardening | Operator application details, secure authorization/history, dashboard reliability, regression and graphite/ivory identity | Implemented and pushed in `fab4ff7`. Unit test evidence exists; prior session reports typecheck/lint/Webpack build/compose-config pass. Integration and E2E could not be run in that execution due unavailable DB configuration/engine; current workspace likewise has no `TEST_DATABASE_URL`, and Docker Engine is unreachable. PostgreSQL 18.7 is not independently verified in this execution context. | Before marketplace implementation, meet this stage's test acceptance on the required PostgreSQL 18 test environment or explicitly resolve the environment blocker. Detailed spec: `stages/STAGE_1B_1.md`. |
+| 2A — Supplier onboarding and management | Supplier onboarding, capability/approval, profile/storefront and management permissions | Not started. Current supplier capability and reusable business-scoped permission helper exist; supplier profile/onboarding/storefront workflows do not. | 1A/1B.1 accepted; onboarding/approval and evidence decisions resolved. |
+| 2B — Product catalogue management | Supplier product/category/media/unit/MOQ/pricing/availability publication and archival | Not started. No catalog tables/routes/UI. | 2A; catalog, unit, price and availability semantics approved. |
+| 2C — Buyer marketplace discovery | Browse/search/filter products/suppliers/storefront/product details | Not started. | 2B; public projection, location coverage, search and supplier disclosure decisions. |
+| 3A — Group-buying foundation | Campaign creation/publication, participation, demand aggregation, targets/deadlines/threshold lifecycle | Not started. | 2C; explicit rules on binding effect, products, thresholds, withdrawal, quantity edits, deadlines, extensions, privacy and missed targets. Default non-binding if authorized. |
+| 3B — Supplier quotations and bulk pricing | Supplier quote submissions, tiers, comparison, revisions, buyer selection, expiry | Document only in this programme. No implementation authorized. | 3A and approved quote/tier/award terms. |
+| 4 — Procurement orders and fulfilment | Allocation, orders, acceptance, tracking, fulfilment, delivery, cancellation and disputes | Document only. | 3B plus allocation and operational terms. |
+| 5 — Payments and reconciliation | Payment design/provider integration, references, confirmation, reconciliation, refunds, failures, fees and financial audit | Document only; live processing prohibited until architecture and operations approved. | Stage 4 plus legal/provider, custody, settlement, fee and refund decisions and explicit approval. |
+| 6 — Operations, reporting and intelligence | Operations/admin, actual procurement/supplier reporting, spending/savings and exports | Document only. Metrics must be derived from real records, with declared formulas. | Source workflows implemented; operator scope and metric definitions. |
+| 7 — Security and production readiness | Security/authorization/tenant audit, privacy, abuse protection, performance, backups, monitoring, deployment, legal readiness and E2E | Document only. | Product workflows and operational/legal readiness; all high-risk findings resolved. |
+| Pilot launch | Controlled real buyer/supplier onboarding and behavior validation | Not authorized or implemented here. | Stage 7 gate and explicit production/pilot approval. |
+
+## Serial delivery gates
+
+Each stage has an implementation contract in `docs/stages/`. Execute only one stage at a time: verify clean branch and commit, read the stage spec, inspect current source, state a scoped plan, implement, run stage-appropriate tests, review complete diff and security/tenant boundaries, update docs, commit and push that milestone, then verify remote SHA and clean tree. Do not combine stages. A stage is complete only when its acceptance and definition-of-done criteria pass, tests actually run, migrations are reviewed, and no unresolved critical decision or failure blocks it.
+
+### Stop / approval gates
+
+- Do not overwrite or discard existing changes; reconcile any unexpected working-tree or remote differences before edits.
+- Stop when required tests cannot run because the target environment is unavailable; report the exact blocker and commands needed. Preserve all data and do not reset/delete volumes.
+- Mark uncertain business policy `DECISION REQUIRED — DO NOT ASSUME`. Keep any Stage 3A demand expression explicitly non-binding unless a decision authorizes otherwise.
+- Do not implement Stage 3B or later during this unattended programme. Do not enable live money, deploy production, or migrate production data.
+- Prefer existing identity/business models, design primitives, and services. No speculative schema or dependency changes.
+
+## Verification baseline and current gaps
+
+Repository scripts include unit (`npm run test`), PostgreSQL integration (`npm run test:integration`), typecheck, lint, Webpack production build, Playwright (`npm run test:e2e`), and Compose config. Stage 1B.1 commit documentation reports API/UI coverage and unit tests; the previous execution record says unit/typecheck/lint/build/config passed, while integration/E2E did not start because no local test URL/working Docker engine was available. This host presently reports `TEST_DATABASE_URL configured: False` and Docker Engine unavailable. A Playwright `.last-run.json` artifact says `passed` but is not sufficient evidence of which tests ran or which commit it covered. Existing Stage 1A guide records an older successful PostgreSQL 18.7 run; that historical result is not a current server-version query. Before the Stage 1B.1 gate can be considered independently verified in this execution context, query `SHOW server_version` on the actual PostgreSQL 18.7 target and run the isolated database suites. Never print connection credentials.
+
+## Stage specifications
+
+- [Stage 1B.1](stages/STAGE_1B_1.md)
+- [Stage 2A](stages/STAGE_2A.md)
+- [Stage 2B](stages/STAGE_2B.md)
+- [Stage 2C](stages/STAGE_2C.md)
+- [Stage 3A](stages/STAGE_3A.md)
+- [Stage 3B](stages/STAGE_3B.md) — documentation only
+- [Stage 4](stages/STAGE_4.md) — documentation only
+- [Stage 5](stages/STAGE_5.md) — documentation only
+- [Stage 6](stages/STAGE_6.md) — documentation only
+- [Stage 7](stages/STAGE_7.md) — documentation only

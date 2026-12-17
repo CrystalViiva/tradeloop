@@ -5,7 +5,10 @@ TradeLoop is an independently developed Nigerian B2B procurement marketplace. St
 ## Product and technical direction
 
 - [Product direction](docs/TRADELOOP_PRODUCT_DIRECTION.md)
+- [Product requirements](docs/TRADELOOP_PRODUCT_REQUIREMENTS.md)
 - [Architecture](docs/TRADELOOP_ARCHITECTURE.md)
+- [System architecture](docs/TRADELOOP_SYSTEM_ARCHITECTURE.md)
+- [Development roadmap and stage specifications](docs/TRADELOOP_DEVELOPMENT_ROADMAP.md)
 - [Reference research](docs/TRADELOOP_REFERENCE_RESEARCH.md)
 - [Stage 1A technical guide](docs/TRADELOOP_STAGE_1A.md)
 - [Stage 1B dashboard and design system](docs/TRADELOOP_STAGE_1B.md)
