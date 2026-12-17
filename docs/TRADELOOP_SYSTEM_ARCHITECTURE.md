@@ -36,11 +36,13 @@ The initial operating model is one application and one relational database. Keep
 
 Better Auth manages email/password credentials and PostgreSQL sessions. Current code uses persisted `user_roles` for platform operator; public signup strips role-like fields. `business_memberships` links user to business with owner/admin/member. `businesses.business_role` carries buyer/supplier/both capabilities. `requireSupplierBusinessAccess` requires both supplier capability and membership, with owner/admin for mutations. Operator review checks persisted role in server routes and services. A session is identity, not permission. These rules are the baseline for new stages.
 
-For any new resource, derive tenant through its owning business and enforce membership plus capability on every request. Do not accept a business ID from the client without checking it against the session user's membership. Supplier operators must not see private buyer contributions unless the workflow explicitly grants that view. Operators may access only named moderation/admin use cases; operator role does not bypass every tenant boundary. Use non-disclosing 404 for private cross-tenant objects where appropriate. Add API and database integration tests for cross-tenant read/write attempts.
+Supplier onboarding uses two independent records/concepts: existing business verification and supplier eligibility review. Require verified business state before supplier activation, but do not treat business verification as supplier approval. Supplier application submission/change/approval/rejection/resubmission history is auditable; platform operators make final approval/rejection decisions using persisted server-side roles. Owners/admins of supplier-capable businesses may manage and submit applications; other members receive only explicitly authorized access. CAC registration is not universally mandatory at MVP; operators may request proportionate additional evidence. Only approved suppliers may publish public product listings. Public supplier APIs must project an explicit allow-list and exclude private evidence/documents, personal account data, internal notes and sensitive contact information. Initially represent coverage using state and LGA/service-area information.
+
+For any new resource, derive tenant through its owning business and enforce membership plus capability on every request.
 
 ## Current database and target relationships
 
-Implemented Drizzle entities: Better Auth `user`, `session`, `account`, `verification`; `user_roles`, immutable `operator_role_events`; `businesses`, `business_memberships`, immutable `verification_events`. Business profile contains contact, location, capability and internal verification state. PostgreSQL migrations enforce verification state/event consistency, allowed transitions, audit integrity and operator role protections. No catalogue, campaign, quote, order or payment table exists at this baseline.
+Implemented Drizzle entities: Better Auth `user`, `session`, `account`, `verification`; `user_roles`, immutable `operator_role_events`; `businesses`, `business_memberships`, immutable `verification_events`. Business profile contains contact, location, capability and internal verification state. PostgreSQL migrations enforce verification state/event consistency, allowed transitions, audit integrity and operator role protections. No supplier application/profile, catalogue, campaign, quote, order or payment workflow/table exists at this baseline.
 
 Future entities in this diagram are conceptual candidates only. Reuse the existing `businesses` and memberships rather than adding global buyer/supplier identities. Confirm cardinalities and ownership at the stage before migrations.
 
@@ -51,6 +53,10 @@ erDiagram
   BUSINESS ||--o{ VERIFICATION_EVENT : history
   USER ||--o{ VERIFICATION_EVENT : acts
   USER ||--o{ OPERATOR_ROLE_EVENT : grants_or_revokes
+  BUSINESS ||--o| SUPPLIER_APPLICATION : applies_for
+  SUPPLIER_APPLICATION ||--o{ SUPPLIER_APPLICATION_EVENT : history
+  USER ||--o{ SUPPLIER_APPLICATION_EVENT : acts
+  SUPPLIER_APPLICATION ||--o| SUPPLIER_PROFILE : activates
   BUSINESS ||--o| SUPPLIER_PROFILE : may_have
   BUSINESS ||--o{ PRODUCT : publishes
   PRODUCT ||--o{ PRODUCT_PRICE_RECORD : priced_by
@@ -88,7 +94,11 @@ Before schema work, specify foreign keys, uniqueness, deletion/retention behavio
 
 ## Files, search, audit and notifications
 
-There is no file storage, search service, notification module or background-job framework implemented. Product media and verification evidence should use an approved object-storage boundary, generated keys, MIME/size validation, malware review policy, signed upload/download URLs, access control and retention rules. Never trust an uploaded filename or expose a private evidence object through a public URL.
+There is no file storage, search service, notification module or background-job framework implemented. Product media and supplier application evidence should use an approved object-storage boundary, generated keys, MIME/size validation, malware review policy, signed upload/download URLs, access control and retention rules. Evidence remains private and must never enter public projections. Never trust an uploaded filename or expose a private evidence object through a public URL.
+
+### Supplier eligibility and public projection
+
+Business verification and supplier eligibility are distinct. Require verified business status before supplier activation; application and review events remain auditable, with operator-controlled final approval/rejection. Owners/admins submit and manage applications within business scope. CAC registration is not universal at MVP; request proportionate evidence as appropriate. Only approved suppliers may publish products. Public supplier responses are explicit allow-lists that exclude private evidence, personal account data, internal notes and sensitive contact information. Initial coverage uses state and LGA/service-area data. The conceptual application/event entities in the diagram do not prescribe a migration; confirm storage and event design at Stage 2A.
 
 Start search with indexed PostgreSQL fields and bounded queries until measured catalog size or relevance requirements justify a search service. Search results must use the public projection and never reveal private email, phone, application evidence, buyer demand or draft prices. Keep domain audit events separate from operational logs; include actor, resource, event type, timestamp and minimal before/after or immutable snapshot needed for accountability. Redact secrets and unnecessary personal data from logs. Notifications should be emitted after transaction commit through an outbox or equivalent reliable boundary when delivery is introduced; do not make external calls inside a transaction.
 

@@ -26,8 +26,8 @@ TradeLoop is designed around business procurement: multiple buyers can express d
 
 The first usable release should support a bounded, auditable procurement journey:
 
-1. **Open wholesale marketplace:** approved suppliers publish wholesale products, units, minimum quantities, availability, locations, and price terms; business buyers browse and search.
-2. **Collective procurement campaigns:** an operator or eligible buyer opens a time-bound campaign with target products, quantity rules, delivery area, and closing time.
+1. **Open wholesale marketplace:** businesses discover listings published by operator-approved suppliers; listings show explicit units, supplier-declared timestamped availability, and indicative price model/currency. Supplier applications may be self-service, while operator approval controls supplier activation and listing eligibility.
+2. **Collective procurement campaigns:** eligible buyers may express non-binding interest in products and aggregate requested quantities under approved campaign rules. This does not create an order, supplier commitment, inventory reservation, payment, delivery obligation or contract.
 3. **Demand aggregation and matching:** buyer requests are normalized by product, unit, location, and delivery window, then matched to open campaigns and relevant suppliers. Initial matching is rule-based and reviewable.
 4. **Competitive supplier quotations:** an authorized buyer or operator requests offers from multiple eligible suppliers; suppliers submit price, quantity tiers, availability, lead time, delivery terms, and expiry.
 5. **Individual buyer allocations:** campaign quantities and awarded costs are allocated to named business buyers, with clear revisions and confirmation before commitment.
@@ -37,7 +37,7 @@ The first usable release should support a bounded, auditable procurement journey
 9. **Supplier performance and marketplace commissions:** track supplier response, fulfilment, and dispute measures; calculate disclosed platform commissions from explicit rules and retain the calculation basis. The initial supplier dashboard is limited to offers, quotes, orders, and financial summaries.
 10. **Measurable procurement savings:** show the buyer a baseline, awarded goods cost, delivery and platform charges, and resulting savings with the comparison method stated.
 
-The MVP should begin with a small operator-approved supplier cohort, a limited product taxonomy, NGN pricing, and one operational delivery area. The workflow should support assisted operations where useful, while preserving complete records and clear buyer confirmations.
+The initial operating cohort is activated by platform operators after supplier applications are reviewed; owners/admins may submit self-service applications, but cannot activate themselves. Begin with a limited operator-managed product taxonomy, explicitly identified NGN pricing, and one operational delivery area. The workflow may support assisted operations while preserving auditable records and clear non-binding buyer expressions of interest.
 
 ### Future enhancements
 
@@ -47,7 +47,7 @@ These are future options, not Stage 0 or MVP promises:
 - Recurring procurement plans, standing orders, and configurable buyer approval chains.
 - Supplier financing, buyer credit, escrow or split settlement, and provider-specific payment integrations beyond an approved provider-independent foundation.
 - Automated multi-stop logistics optimization, shipment tracking integrations, and broader geographic coverage.
-- Supplier self-service onboarding with automated verification, richer seller analytics, and advanced commission plans.
+- Broader supplier self-service tooling and optional evidence-verification integrations, richer seller analytics, and advanced commission plans. Supplier activation remains operator-controlled unless a future approved policy changes it.
 - ERP/accounting integrations, electronic invoicing automation, and broader procurement analytics.
 - Cross-border purchasing, foreign currencies, and tax or regulatory features for other markets.
 
@@ -56,7 +56,7 @@ Future work requires discovery and operational validation; inclusion here does n
 ## Roles and principal objects
 
 - **Buyer organization:** a business, its members, locations, preferences, and approval rules.
-- **Supplier organization:** a supplier profile, members, catalogue offers, service areas, and performance history.
+- **Supplier organization:** a verified business with a separately operator-approved supplier application, profile, members, catalogue offers, state/LGA service areas, and performance history.
 - **Product and supplier offer:** a normalized product identity plus supplier-specific unit, availability, quantity tiers, price, and terms.
 - **Demand request:** an organization's need for a product quantity, unit, delivery area, and time window.
 - **Campaign:** a time-bounded aggregation of buyer demand with participation and fulfilment conditions.
