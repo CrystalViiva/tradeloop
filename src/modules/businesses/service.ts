@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { businesses, businessMemberships, userRoles, verificationEvents } from "@/db/schema";
+import { businesses, businessMemberships, user, userRoles, verificationEvents } from "@/db/schema";
 import { AppError } from "@/shared/errors";
 import { canAccessBusiness, canEditBusiness, canReviewBusiness, canSubmitForReview } from "./policy";
 import { marketDefaults } from "@/shared/env";
@@ -124,10 +124,38 @@ export async function listPendingBusinesses(operatorId: string) {
     .from(businesses).where(eq(businesses.verificationStatus, "pending"));
 }
 
+export async function getOperatorBusinessDetail(operatorId: string, businessId: string) {
+  const [operator] = await db.select({ id: userRoles.id }).from(userRoles)
+    .where(and(eq(userRoles.userId, operatorId), eq(userRoles.role, "operator"))).limit(1);
+  if (!operator) throw new AppError(403, "Operator access is required.");
+
+  const [business] = await db.select(businessProjection).from(businesses)
+    .where(eq(businesses.id, businessId)).limit(1);
+  if (!business) throw new AppError(404, "Business not found.");
+
+  const events = await db.select({
+    id: verificationEvents.id,
+    fromStatus: verificationEvents.fromStatus,
+    toStatus: verificationEvents.toStatus,
+    note: verificationEvents.note,
+    createdAt: verificationEvents.createdAt,
+    actorId: verificationEvents.actorId,
+    actorName: user.name,
+  }).from(verificationEvents)
+    .innerJoin(user, eq(verificationEvents.actorId, user.id))
+    .where(eq(verificationEvents.businessId, businessId))
+    .orderBy(asc(verificationEvents.createdAt), asc(verificationEvents.id));
+
+  return { business, events };
+}
+
 export async function verificationHistory(userId: string, businessId: string) {
   const [operator] = await db.select({ id: userRoles.id }).from(userRoles)
     .where(and(eq(userRoles.userId, userId), eq(userRoles.role, "operator"))).limit(1);
   if (!operator) throw new AppError(403, "Operator access is required.");
+  const [business] = await db.select({ id: businesses.id }).from(businesses)
+    .where(eq(businesses.id, businessId)).limit(1);
+  if (!business) throw new AppError(404, "Business not found.");
   return db.select({ id: verificationEvents.id, fromStatus: verificationEvents.fromStatus, toStatus: verificationEvents.toStatus,
     note: verificationEvents.note, createdAt: verificationEvents.createdAt, actorId: verificationEvents.actorId })
     .from(verificationEvents).where(eq(verificationEvents.businessId, businessId))

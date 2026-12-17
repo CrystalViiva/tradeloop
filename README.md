@@ -9,6 +9,7 @@ TradeLoop is an independently developed Nigerian B2B procurement marketplace. St
 - [Reference research](docs/TRADELOOP_REFERENCE_RESEARCH.md)
 - [Stage 1A technical guide](docs/TRADELOOP_STAGE_1A.md)
 - [Stage 1B dashboard and design system](docs/TRADELOOP_STAGE_1B.md)
+- [Stage 1B.1 review detail and reliability](docs/TRADELOOP_STAGE_1B1.md)
 
 Research projects are references only. This repository does not copy their source, assets, branding, or Git history.
 

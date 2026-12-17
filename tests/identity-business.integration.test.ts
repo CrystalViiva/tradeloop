@@ -164,6 +164,10 @@ describe.sequential("PostgreSQL identity and business integration", () => {
       .resolves.toMatchObject({ id: businesses.supplierA.id });
     await expect(service.getBusiness(users.supplierOwner.id, businesses.supplierB.id))
       .rejects.toMatchObject({ status: 404 });
+    await expect(service.getOperatorBusinessDetail(users.buyerOwner.id, businesses.supplierA.id))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(service.getOperatorBusinessDetail(users.operator.id, crypto.randomUUID()))
+      .rejects.toMatchObject({ status: 404 });
     await expect(service.updateBusiness(users.supplierMember.id, businesses.supplierA.id, { category: "Restricted" }))
       .rejects.toMatchObject({ status: 403 });
     await expect(service.updateBusiness(users.supplierAdmin.id, businesses.supplierA.id, { category: "Admin updated" }))
@@ -202,6 +206,8 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     await expect(identity.requireSupplierBusinessAccess(users.operator.id, businesses.supplierA.id, "manage_catalog"))
       .rejects.toMatchObject({ status: 404 });
     await expect(service.listPendingBusinesses(users.supplierOwner.id)).rejects.toMatchObject({ status: 403 });
+    await expect(service.verificationHistory(users.supplierOwner.id, businesses.reviewApprove.id)).rejects.toMatchObject({ status: 403 });
+    await expect(service.getOperatorBusinessDetail(users.supplierOwner.id, businesses.reviewApprove.id)).rejects.toMatchObject({ status: 403 });
     await expect(service.reviewBusiness(users.supplierOwner.id, businesses.supplierA.id, "verified"))
       .rejects.toMatchObject({ status: 403 });
 
@@ -235,7 +241,11 @@ describe.sequential("PostgreSQL identity and business integration", () => {
       businesses.reviewRace.id,
     ]));
 
+    await expect(service.reviewBusiness(users.operator.id, businesses.reviewReject.id, "rejected", "   "))
+      .rejects.toMatchObject({ status: 400 });
     await service.reviewBusiness(users.operator.id, businesses.reviewApprove.id, "verified", "Reviewed documents");
+    await expect(service.reviewBusiness(users.operator.id, businesses.reviewApprove.id, "verified"))
+      .rejects.toMatchObject({ status: 409 });
     await service.reviewBusiness(users.operator.id, businesses.reviewReject.id, "rejected", "Missing registration proof");
     const race = await Promise.allSettled([
       service.reviewBusiness(users.operator.id, businesses.reviewRace.id, "verified"),
@@ -249,6 +259,20 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     expect(approvedHistory.map((event) => event.toStatus)).toEqual(["pending", "verified"]);
     expect(rejectedHistory.map((event) => event.toStatus)).toEqual(["pending", "rejected"]);
     expect(rejectedHistory.at(-1)?.note).toBe("Missing registration proof");
+
+    const detail = await service.getOperatorBusinessDetail(users.operator.id, businesses.reviewApprove.id);
+    expect(detail.business).toMatchObject({
+      name: "Review Approval", category: "Wholesale groceries", contactName: "Integration Contact",
+      email: "review.approval@example.test", phone: "+2348012345678", countryCode: "NG",
+      state: "Lagos", cityLga: "Ikeja", address: "15 Test Street, Ikeja", businessRole: "supplier",
+      verificationStatus: "verified",
+    });
+    expect(detail.events.map((event) => event.toStatus)).toEqual(["pending", "verified"]);
+    expect(detail.events.at(-1)?.actorName).toBe("operator");
+    await expect(service.getOperatorBusinessDetail(users.buyerOwner.id, businesses.reviewApprove.id))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(service.verificationHistory(users.operator.id, crypto.randomUUID()))
+      .rejects.toMatchObject({ status: 404 });
   });
 
   it("enforces verification event immutability in PostgreSQL", async () => {

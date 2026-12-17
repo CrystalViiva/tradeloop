@@ -4,9 +4,9 @@
 
 ## Brand and visual system
 
-The signed-in workspace uses the supplied TradeLoop transparent PNG wordmark. A separate light-on-dark PNG variant is generated from the source pixels for the forest-green sidebar; the original reference asset remains unchanged. The dashboard reference informs the sidebar, compact navigation, warm light content surface, white cards, restrained status colors, and procurement-focused hierarchy. Sample figures in the reference are not displayed as application data.
+The signed-in workspace uses the supplied TradeLoop transparent PNG wordmark. A separate light-on-dark PNG variant is generated from the source pixels for dark navigation; the original reference asset remains unchanged. The dashboard uses a warm light content surface, white cards, restrained status colors, and procurement-focused hierarchy. Sample figures in the reference are not displayed as application data. Stage 1B.1 refines the navigation to graphite and uses a restrained teal derived from the logo; see [Stage 1B.1](TRADELOOP_STAGE_1B1.md).
 
-Shared CSS custom properties define the forest, teal, ivory, surface, text, status, spacing, radius, border, and shadow tokens. Shared UI primitives in `src/components/ui.tsx` provide buttons, cards, page headers, status badges, and empty states. Global styles include form controls, focus rings, responsive navigation, reduced-motion support, and table primitives for later data views.
+Shared CSS custom properties define the graphite, brand teal, ivory, surface, text, status, spacing, radius, border, and shadow tokens. Shared UI primitives in `src/components/ui.tsx` provide buttons, cards, page headers, status badges, and empty states. Global styles include form controls, focus rings, responsive navigation, reduced-motion support, and table primitives for later data views.
 
 ## Account workspace
 
