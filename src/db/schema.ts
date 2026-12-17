@@ -1,9 +1,12 @@
 import { relations, sql } from "drizzle-orm";
 import { marketDefaults } from "@/shared/env";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
+  integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -17,6 +20,11 @@ export const operatorRoleActionEnum = pgEnum("operator_role_action", ["granted",
 export const businessRoleEnum = pgEnum("business_role", ["buyer", "supplier", "both"]);
 export const membershipRoleEnum = pgEnum("membership_role", ["owner", "admin", "member"]);
 export const verificationStatusEnum = pgEnum("verification_status", ["unsubmitted", "pending", "verified", "rejected"]);
+export const supplierApplicationStatusEnum = pgEnum("supplier_application_status", ["pending", "action_required", "approved", "rejected"]);
+export const supplierApplicationEventTypeEnum = pgEnum("supplier_application_event_type", ["submitted", "resubmitted", "information_requested", "approved", "rejected", "profile_updated"]);
+
+export type SupplierServiceArea = { state: string; areas: string[] };
+export type SupplierEvidenceDeclaration = { type: string; description: string };
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -141,6 +149,67 @@ export const verificationEvents = pgTable("verification_events", {
   check("verification_rejection_note_required", sql`${table.toStatus} <> 'rejected' OR (${table.note} IS NOT NULL AND char_length(trim(${table.note})) >= 5)`),
 ]);
 
+export const supplierApplications = pgTable("supplier_applications", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
+  revision: integer("revision").notNull(),
+  previousApplicationId: uuid("previous_application_id").references((): AnyPgColumn => supplierApplications.id, { onDelete: "restrict" }),
+  submittedBy: text("submitted_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  status: supplierApplicationStatusEnum("status").notNull().default("pending"),
+  description: text("description").notNull(),
+  serviceCoverage: jsonb("service_coverage").$type<SupplierServiceArea[]>().notNull(),
+  requestedCategories: text("requested_categories").array().notNull(),
+  fulfilmentCapabilities: text("fulfilment_capabilities").array().notNull(),
+  evidenceDeclarations: jsonb("evidence_declarations").$type<SupplierEvidenceDeclaration[]>().notNull().default([]),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "restrict" }),
+  rejectionReason: text("rejection_reason"),
+}, (table) => [
+  uniqueIndex("supplier_applications_business_revision_uidx").on(table.businessId, table.revision),
+  uniqueIndex("supplier_applications_previous_uidx").on(table.previousApplicationId),
+  uniqueIndex("supplier_applications_one_pending_per_business_uidx").on(table.businessId).where(sql`${table.status} = 'pending'`),
+  index("supplier_applications_status_submitted_idx").on(table.status, table.submittedAt),
+  check("supplier_application_revision_positive", sql`${table.revision} > 0`),
+  check("supplier_application_fields_consistent", sql`(
+    ${table.status} = 'pending' AND ${table.reviewedAt} IS NULL AND ${table.reviewedBy} IS NULL AND ${table.rejectionReason} IS NULL
+  ) OR (
+    ${table.status}::text = 'action_required' AND ${table.reviewedAt} IS NOT NULL AND ${table.reviewedBy} IS NOT NULL AND ${table.rejectionReason} IS NULL
+  ) OR (
+    ${table.status} = 'approved' AND ${table.reviewedAt} IS NOT NULL AND ${table.reviewedBy} IS NOT NULL AND ${table.rejectionReason} IS NULL
+  ) OR (
+    ${table.status} = 'rejected' AND ${table.reviewedAt} IS NOT NULL AND ${table.reviewedBy} IS NOT NULL AND ${table.rejectionReason} IS NOT NULL AND char_length(trim(${table.rejectionReason})) >= 5
+  )`),
+]);
+
+export const supplierProfiles = pgTable("supplier_profiles", {
+  businessId: uuid("business_id").primaryKey().references(() => businesses.id, { onDelete: "restrict" }),
+  applicationId: uuid("application_id").notNull().unique().references(() => supplierApplications.id, { onDelete: "restrict" }),
+  description: text("description").notNull(),
+  serviceCoverage: jsonb("service_coverage").$type<SupplierServiceArea[]>().notNull(),
+  fulfilmentCapabilities: text("fulfilment_capabilities").array().notNull(),
+  activatedAt: timestamp("activated_at", { withTimezone: true }).notNull().defaultNow(),
+  activatedBy: text("activated_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const supplierApplicationEvents = pgTable("supplier_application_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  applicationId: uuid("application_id").notNull().references(() => supplierApplications.id, { onDelete: "restrict" }),
+  businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
+  actorId: text("actor_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  eventType: supplierApplicationEventTypeEnum("event_type").notNull(),
+  fromStatus: supplierApplicationStatusEnum("from_status"),
+  toStatus: supplierApplicationStatusEnum("to_status").notNull(),
+  reason: text("reason"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("supplier_application_events_application_created_idx").on(table.applicationId, table.createdAt),
+  index("supplier_application_events_business_created_idx").on(table.businessId, table.createdAt),
+  check("supplier_application_rejection_reason_required", sql`${table.eventType} NOT IN ('rejected', 'information_requested') OR (${table.reason} IS NOT NULL AND char_length(trim(${table.reason})) >= 5)`),
+]);
+
 export const businessRelations = relations(businesses, ({ many, one }) => ({
   memberships: many(businessMemberships),
   reviewer: one(user, { fields: [businesses.reviewedBy], references: [user.id] }),
@@ -150,4 +219,15 @@ export const businessRelations = relations(businesses, ({ many, one }) => ({
 export const membershipRelations = relations(businessMemberships, ({ one }) => ({
   business: one(businesses, { fields: [businessMemberships.businessId], references: [businesses.id] }),
   member: one(user, { fields: [businessMemberships.userId], references: [user.id] }),
+}));
+
+export const supplierApplicationRelations = relations(supplierApplications, ({ many, one }) => ({
+  business: one(businesses, { fields: [supplierApplications.businessId], references: [businesses.id] }),
+  events: many(supplierApplicationEvents),
+  previous: one(supplierApplications, { fields: [supplierApplications.previousApplicationId], references: [supplierApplications.id] }),
+}));
+
+export const supplierProfileRelations = relations(supplierProfiles, ({ one }) => ({
+  business: one(businesses, { fields: [supplierProfiles.businessId], references: [businesses.id] }),
+  application: one(supplierApplications, { fields: [supplierProfiles.applicationId], references: [supplierApplications.id] }),
 }));

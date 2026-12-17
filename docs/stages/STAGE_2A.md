@@ -1,24 +1,58 @@
 # Stage 2A — Supplier Onboarding and Management
 
-**Status:** Not implemented. Detailed contract for the first authorized marketplace milestone, subject to the Phase B serial gate.
+**Status:** Implemented in the Stage 2A implementation commit.
 
-1. **Objective.** Let a supplier-capable business submit supplier-specific onboarding information, reach an explicit publication eligibility state, and manage a supplier workspace with business-scoped permissions.
-2. **Scope and exclusions.** Supplier profile, onboarding/submission/review state, storefront setup fields, supplier dashboard and permission enforcement. Excludes product catalogue (2B), buyer discovery (2C), campaigns, payments and external KYC claims.
-3. **Dependencies.** Stage 1A businesses/memberships/operator role and Stage 1B.1 review/dashboard gate. Use `supplier`/`both` capability; do not create global supplier role.
-4. **User stories.** Supplier owner completes onboarding and sees progress; supplier admin manages allowed profile fields; supplier member sees permitted workspace; operator reviews configured application; buyer cannot mutate supplier profile.
-5. **Functional requirements.** Keep business verification and supplier eligibility approval separate; a business must be verified before supplier activation, and verification alone never approves a supplier. Collect business details, operating location, state/LGA coverage, product categories, and proportionate supporting evidence. CAC documents may be submitted but are not universally required. Accept alternative evidence appropriate to supplier type, including premises evidence, business identity materials, product/inventory evidence, trade references and other relevant materials. Evidence types remain extensible; operators may reasonably request more evidence. Do not automatically reject solely because an optional document is unavailable. Record submissions, changes, approvals, rejections and resubmissions in auditable history. Only approved suppliers may publish public listings.
-6. **Permissions.** Authenticated business owners/admins with supplier or both capability may manage the supplier profile and submit applications. Other members receive only explicitly authorized access. Platform operators, authorized by persisted server-side role, make final approval/rejection decisions. Public responses use explicit allow-lists; exclude private documents, personal account data, internal notes and sensitive contact information.
-7. **User journeys.** A verified supplier-capable business owner/admin submits an application and evidence. An authorized operator reviews it, targeting five business days; this is an operational target, not a guarantee or automatic approval/escalation rule. The operator approves or rejects with a meaningful reason; the applicant may correct and resubmit. Preserve every prior submission and review decision. Approval, not business verification alone, enables supplier activation.
-8. **Business rules.** Only authorized platform operators may approve or activate suppliers. CAC is optional; do not automatically reject solely because an optional document is unavailable. Accept business-type-appropriate alternatives, such as premises evidence, business identity materials, product/inventory evidence, trade references or other relevant materials. Evidence types remain extensible; operators may reasonably request more evidence. Five business days is the target review time, not a guarantee, automatic approval or automatic escalation trigger. Every rejection requires a meaningful reason; applicants may correct and resubmit while prior submissions and decisions remain in audit history. Retain evidence while under review; retain rejected/withdrawn application evidence provisionally for 24 months after closure; retain approved supplier evidence while active and for 24 months after deactivation. Applicable legal requirements and legal holds override ordinary schedules. Retention must be configurable and documented. This documentation task does not implement automated deletion. Nigerian data-protection/legal review is required before production; the provisional schedule alone does not establish legal compliance. Public allow-list: business/trading name, description, approved supplier status, approved product categories, states/LGAs served, general fulfilment capabilities, and platform-mediated buyer enquiry/contact option. Never expose private residential addresses, personal phone numbers, identity documents, application evidence, bank/payment details, internal operator notes or private membership/account information, and never serialize the entire internal record. `DECISION REQUIRED — DO NOT ASSUME`: rules for editing an application while under review, evidence storage/access implementation, and external verification integrations.
-9. **Database requirements.** Inspect existing business fields before adding schema. Prefer a supplier profile keyed uniquely to business only if distinct supplier-only fields are needed; model state/history with constrained transitions and immutable review events if workflow needs it. Avoid duplicate business name/contact/capability columns. No evidence file bytes in DB; future media boundary needs approved storage. Migration must be additive and reviewed.
-10. **API requirements.** Proposed authenticated business-scoped GET/PUT/submit endpoints; operator queue/detail/decision endpoints enforce persisted operator authorization on every request. Validate business verification, capability, membership, payload and state in service; reject client-supplied actor/status; transactions couple each application state change and immutable audit event. Public supplier endpoints return an explicit allow-listed projection only.
-11. **UI and responsive design.** Supplier onboarding steps/status, accessible validation, preview, explicit submit, pending/rejection state and workspace navigation. Mobile and desktop layouts reuse Stage 1B.1 primitives and graphite/ivory tokens.
-12. **Validation requirements.** Validate normalized business details, operating location, state/LGA coverage, selected product categories, proportionate extensible evidence metadata, bounded text and allowed state commands. CAC is optional; do not fail an application merely because an optional evidence type is absent. Validate upload size/type and private access at an approved storage boundary if uploads are implemented.
-13. **Security considerations.** Enforce supplier capability, verified business state and owner/admin membership on every application mutation; enforce persisted operator role on every review action; prevent cross-tenant access; store evidence privately; use an explicit public projection limited to approved fields and platform-mediated enquiry. Exclude residential address, personal phone, identity documents, submitted evidence, bank/payment details, operator notes and membership/account data. Never serialize the full internal supplier/business record. Audit submissions, changes, decisions and resubmissions.
-14. **Error and edge cases.** Buyer-only or unverified business, absent membership, member write, unauthorized operator, duplicate application, malformed submission, pending edits, rejected resubmission, reasonable additional-evidence request, unavailable optional document, file rejected, simultaneous review, stale state and non-disclosing not-found behavior. Missing the five-business-day target never triggers automatic approval, escalation or punitive restriction.
-15. **Integration requirements.** Existing Better Auth, Drizzle/PostgreSQL and dashboard request/error patterns. No third-party verification or storage dependency until selected and approved.
-16. **Unit and integration tests.** Schema/policy tests; PostgreSQL tests for supplier/both/ buyer capability, membership role, tenant isolation, state/audit transaction, concurrency and no data leakage.
-17. **End-to-end test scenarios.** Supplier owner completes onboarding; member/other tenant denied mutation; ordinary buyer sees only public approved profile; operator review controls appear only for operator; failed submission recoverable at mobile and desktop widths.
-18. **Acceptance criteria.** Approved supplier workflow has server-enforced permissions and auditable state; public projection is allow-listed; pending/rejected/approved states are understandable; tests cover scope and failure paths; no external verification claim without integration.
-19. **Definition of done.** Reviewed migration if needed, tests and checks pass against PostgreSQL 18 test DB, source/docs agree, diff contains only 2A, separate commit pushed and clean remote verified.
-20. **Risks and unresolved decisions.** Pending-application edit behavior, evidence storage/access implementation, external verification integrations and notification delivery require owner decisions. Evidence types remain extensible; the provisional retention schedule requires Nigerian data-protection/legal review before production. Public profile fields and the platform-mediated enquiry option are defined in section 8.
+## Objective and boundaries
+
+Let a verified supplier-capable business submit supplier-specific information, receive an operator decision, respond to requested corrections, and manage an approved supplier profile. Supplier eligibility approval remains separate from business verification. Use the existing business capability (`supplier` or `both`), memberships and persisted operator role; do not create global supplier roles.
+
+This stage includes application submission, additional-information requests and responses, immutable history, approval-gated supplier profile activation, business-scoped permissions, an operator review queue, and an explicit public supplier-profile projection. It excludes product catalogue management (2B), buyer marketplace discovery and enquiry routing (2C), campaigns (3A), quotations, orders and all payment functionality.
+
+## Applicant and review rules
+
+- Only an authenticated business owner or admin may manage or submit an application. The business must have `supplier` or `both` capability and be verified through the existing business review process.
+- Applications begin in `pending`. Submitted application fields are immutable while pending. There is no applicant edit endpoint for a pending application.
+- An operator with a persisted server-side operator role may approve, reject, or request additional information. Review requests and rejections require meaningful notes. A reviewer cannot approve their own application.
+- A request for information changes the current revision to `action_required`. The request is displayed to the applicant. An owner/admin responds with corrected application fields and a response note; this creates a new immutable revision linked to the prior revision and returns the application to `pending` review.
+- Rejected applicants may correct and resubmit as a new revision. Every submission, request, response, decision and approved-profile update remains in append-only history.
+- Only operator approval activates a supplier profile. Approval does not change the business capability or substitute for external verification.
+- Five business days is an operational review target, not a guarantee, automatic approval or escalation rule.
+
+### Lifecycle
+
+```text
+No application ──submit──> Pending
+Pending ──request information──> Action required ──applicant response/new revision──> Pending
+Pending ──approve──> Approved and profile active
+Pending ──reject──> Rejected ──correct/new revision──> Pending
+```
+
+Each change to a decision state and its audit event is written in one database transaction. Concurrent operator decisions are serialized and stale decisions fail.
+
+## Evidence and verification
+
+Evidence descriptions and metadata may be included in the private application. Actual binary evidence uploads are deferred: this stage adds no storage provider, file bytes, public file path, or arbitrary external file URL. The workspace clearly states that uploads are unavailable. CAC documents are optional; absence of an optional document alone is not a rejection reason. External CAC, identity or business-verification integrations are deferred.
+
+Any future evidence storage must remain provider-independent and support private objects, server-side authorization, temporary access where appropriate, auditability and configurable retention. Applicants may access evidence only for their own business; authorized operators may access evidence only for applications they may review. Evidence must never appear in public projections. Applicable law and legal holds override ordinary retention schedules; Nigerian data-protection/legal review is required before production.
+
+## Public supplier projection
+
+The public profile endpoint returns an explicit allow-list for an approved, verified, supplier-capable business: business name, description, approved supplier status, approved application categories, served states/LGAs, general fulfilment capabilities and a TradeLoop-mediated contact option. It never serializes internal business, application, membership or audit records. It excludes private addresses, personal contact details, application evidence, internal notes, bank/payment data, applicant/account data and storage references. Enquiry routing, discovery and abuse controls remain Stage 2C work.
+
+## Authorization and validation
+
+- Business application reads and writes require authenticated membership in the target business, supplier capability, verified business state, and owner/admin membership. Other members have no application mutation permission.
+- Operator queue/detail/decision and information-request actions check persisted operator authorization on every server request.
+- Business IDs, actor IDs, roles, statuses and permission claims supplied by clients are not trusted. Tenant scope is derived and checked server-side.
+- Validate bounded text, coverage, categories, fulfilment capabilities and evidence metadata. Reject malformed payloads and duplicate/pending submissions. Require at least five trimmed characters for rejection reasons and information requests.
+- Public responses use the allow-list above. Internal notes and private application fields stay behind applicant or operator authorization.
+
+## Database, audit and tests
+
+The additive PostgreSQL migration introduces supplier application revisions, profiles and immutable application events, with constraints and triggers for valid submissions, transitions, review actors, rejection reasons, history and approval-gated activation. It does not modify or delete existing business, membership, authentication or Stage 1B.1 audit data. Evidence bytes are not stored in the database.
+
+PostgreSQL integration coverage verifies eligibility, owner/admin/member permissions, tenant isolation, immutable snapshots and events, action-required responses and resubmissions, decision concurrency, self-approval prevention, activation, public projection privacy and rejection of unauthorized operators. E2E checks cover applicant and operator workflows at mobile and desktop sizes.
+
+## Completion boundary
+
+Stage 2A does not implement catalogue records, product publication, marketplace discovery, enquiry routing, group demand, quotations, purchase orders, payments, escrow, payouts or refunds. It makes no external verification claim. Binary evidence upload remains unavailable.

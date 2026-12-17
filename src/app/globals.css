@@ -160,6 +160,10 @@ h3 { font-size: 1rem; line-height: 1.35; margin-bottom: 0; }
 .business-list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .business-card { padding: 20px; }
 .review-detail-wrap { margin-top: 18px; }
+.supplier-review-section { margin-top: 30px; }
+.supplier-message { position: static; }
+.supplier-list-line { display: block; overflow-wrap: anywhere; }
+.rejection-notice { padding: 12px 14px; border-left: 3px solid var(--rejected-ink); color: var(--rejected-ink); background: #fcf2ed; }
 .review-detail { padding: 23px; }
 .review-detail__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .review-detail__heading h2 { font-size: 1.35rem; }

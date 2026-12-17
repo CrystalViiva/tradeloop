@@ -29,7 +29,7 @@ const businessProjection = {
 };
 
 export async function listMyBusinesses(userId: string) {
-  return db.select(businessProjection).from(businesses)
+  return db.select({ ...businessProjection, membershipRole: businessMemberships.role }).from(businesses)
     .innerJoin(businessMemberships, eq(businesses.id, businessMemberships.businessId))
     .where(eq(businessMemberships.userId, userId));
 }

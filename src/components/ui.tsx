@@ -36,10 +36,11 @@ export function PageHeader({
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const tone = status === "verified" ? "success"
-    : status === "pending" ? "pending"
+  const tone = status === "verified" || status === "approved" ? "success"
+    : status === "pending" || status === "action_required" ? "pending"
       : status === "rejected" ? "rejected" : "neutral";
-  const label = status === "verified" ? "Internally reviewed" : status;
+  const label = status === "verified" ? "Internally reviewed"
+    : status === "action_required" ? "Changes requested" : status;
   return <span className={`status-badge status-badge--${tone}`}>{label}</span>;
 }
 

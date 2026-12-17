@@ -29,6 +29,13 @@
       "when": 1797448629824,
       "tag": "0003_workable_carmella_unuscione",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797495737254,
+      "tag": "0004_stage2a_supplier_workflow",
+      "breakpoints": true
     }
   ]
 }

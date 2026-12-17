@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { createAuthClient } from "better-auth/react";
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui";
 import { DashboardRequestError, errorMessage, isRecord, requestDashboardJson } from "./dashboard-api";
+import { SupplierWorkspace } from "./supplier-workspace";
 
 const authClient = createAuthClient();
 
@@ -19,6 +20,7 @@ type Business = {
   address: string;
   registrationNumber: string | null;
   businessRole: "buyer" | "supplier" | "both";
+  membershipRole?: "owner" | "admin" | "member";
   verificationStatus: "unsubmitted" | "pending" | "verified" | "rejected";
   rejectionReason: string | null;
 };
@@ -27,7 +29,7 @@ type PendingBusiness = Pick<Business, "id" | "name" | "category" | "state" | "bu
 type ReviewEvent = { id: string; fromStatus: string; toStatus: string; note: string | null; createdAt: string; actorId: string; actorName: string };
 type ReviewDetail = { business: Business & { countryCode: string; submittedAt: string | null; reviewedAt: string | null }; events: ReviewEvent[] };
 type User = { id: string; name: string; email: string };
-type Section = "overview" | "businesses" | "account" | "reviews";
+type Section = "overview" | "businesses" | "account" | "reviews" | "suppliers";
 type LoadState = "loading" | "available" | "empty" | "error" | "unavailable";
 
 function isBusinessList(value: unknown): value is { businesses: Business[] } {
@@ -38,6 +40,7 @@ function isBusinessList(value: unknown): value is { businesses: Business[] } {
     && typeof item.countryCode === "string"
     && (typeof item.registrationNumber === "string" || item.registrationNumber === null)
     && ["buyer", "supplier", "both"].includes(String(item.businessRole))
+    && (item.membershipRole === undefined || ["owner", "admin", "member"].includes(String(item.membershipRole)))
     && ["unsubmitted", "pending", "verified", "rejected"].includes(String(item.verificationStatus))
     && (typeof item.rejectionReason === "string" || item.rejectionReason === null)
     && (typeof item.submittedAt === "string" || item.submittedAt === null)
@@ -82,12 +85,13 @@ function BrandLogo({ light = false }: { light?: boolean }) {
   </a>;
 }
 
-function Icon({ name }: { name: "overview" | "businesses" | "account" | "reviews" }) {
+function Icon({ name }: { name: "overview" | "businesses" | "account" | "reviews" | "suppliers" }) {
   const paths = {
     overview: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
     businesses: <><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5" /><path d="M9 9h.01M15 9h.01" /></>,
     account: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
     reviews: <><path d="M4 5h16v14H4z" /><path d="m8 12 2.5 2.5L16 9" /></>,
+    suppliers: <><path d="M3 20h18M5 20V8l7-5 7 5v12" /><path d="M9 20v-6h6v6M9 9h.01M15 9h.01" /></>,
   };
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
@@ -468,9 +472,13 @@ export default function AccountPage({ market }: { market: { country: string; cur
     <footer className="auth-footer">TradeLoop · Business accounts · {market.country} · {market.currency}</footer>
   </main>;
 
-  const navItems: { id: Section; label: string; icon: "overview" | "businesses" | "account" | "reviews" }[] = [
+  const canManageSupplier = Boolean(selectedBusiness
+    && selectedBusiness.membershipRole !== "member"
+    && (selectedBusiness.businessRole === "supplier" || selectedBusiness.businessRole === "both"));
+  const navItems: { id: Section; label: string; icon: "overview" | "businesses" | "account" | "reviews" | "suppliers" }[] = [
     { id: "overview", label: "Overview", icon: "overview" },
     { id: "businesses", label: "Businesses", icon: "businesses" },
+    ...((canManageSupplier || canReview) ? [{ id: "suppliers" as const, label: "Supplier workspace", icon: "suppliers" as const }] : []),
     { id: "account", label: "Account", icon: "account" },
     ...(canReview ? [{ id: "reviews" as const, label: "Review queue", icon: "reviews" as const }] : []),
   ];
@@ -587,6 +595,17 @@ export default function AccountPage({ market }: { market: { country: string; cur
             </form>
           </Card>
         </section>
+
+        {(canManageSupplier || canReview) && <SupplierWorkspace
+          business={selectedBusiness ? {
+            id: selectedBusiness.id,
+            name: selectedBusiness.name,
+            businessRole: selectedBusiness.businessRole,
+            verificationStatus: selectedBusiness.verificationStatus,
+            membershipRole: selectedBusiness.membershipRole ?? "member",
+          } : null}
+          canReview={canReview}
+        />}
 
         <section id="account" className="dashboard-section page-section" aria-labelledby="account-title">
           <PageHeader titleId="account-title" eyebrow="PERSONAL DETAILS" title="Account" description="Update the name associated with your TradeLoop login." />

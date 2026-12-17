@@ -28,6 +28,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
   let db: (typeof import("../src/db"))["db"];
   let schema: typeof import("../src/db/schema");
   let service: typeof import("../src/modules/businesses/service");
+  let supplierService: typeof import("../src/modules/suppliers/service");
   let identity: typeof import("../src/modules/identity/authorization");
   let operatorRoles: typeof import("../src/modules/identity/operator-role-service");
   let eq: typeof import("drizzle-orm")["eq"];
@@ -80,6 +81,7 @@ describe.sequential("PostgreSQL identity and business integration", () => {
       import("../src/db"),
       import("../src/db/schema"),
       import("../src/modules/businesses/service"),
+      import("../src/modules/suppliers/service"),
       import("../src/modules/identity/authorization"),
       import("../src/modules/identity/operator-role-service"),
       import("drizzle-orm/node-postgres/migrator"),
@@ -89,10 +91,11 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     db = imported[1].db;
     schema = imported[2];
     service = imported[3];
-    identity = imported[4];
-    operatorRoles = imported[5];
-    eq = imported[7].eq;
-    await imported[6].migrate(db, { migrationsFolder: "./drizzle" });
+    supplierService = imported[4];
+    identity = imported[5];
+    operatorRoles = imported[6];
+    eq = imported[8].eq;
+    await imported[7].migrate(db, { migrationsFolder: "./drizzle" });
 
     users.supplierOwner = await register("supplier-owner", { platformRole: "operator", role: "operator", isOperator: true });
     users.supplierAdmin = await register("supplier-admin");
@@ -178,9 +181,9 @@ describe.sequential("PostgreSQL identity and business integration", () => {
 
   it("scopes supplier capabilities to business capability and membership role", async () => {
     await expect(identity.requireSupplierBusinessAccess(users.supplierOwner.id, businesses.supplierA.id, "manage_catalog"))
-      .resolves.toBeUndefined();
+      .rejects.toMatchObject({ status: 403 });
     await expect(identity.requireSupplierBusinessAccess(users.supplierAdmin.id, businesses.supplierA.id, "manage_catalog"))
-      .resolves.toBeUndefined();
+      .rejects.toMatchObject({ status: 403 });
     await expect(identity.requireSupplierBusinessAccess(users.supplierAdmin.id, businesses.supplierA.id, "manage"))
       .resolves.toBeUndefined();
     await expect(identity.requireSupplierBusinessAccess(users.supplierMember.id, businesses.supplierA.id, "view"))
@@ -288,4 +291,141 @@ describe.sequential("PostgreSQL identity and business integration", () => {
     await expect(db.$client.query("UPDATE operator_role_events SET actor_label = $1 WHERE id = $2", ["tamper", roleEvents[0].id]))
       .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
   });
+
+  it("runs the supplier application, information request, resubmission, rejection and activation workflow safely", async () => {
+    const input = {
+      description: "A verified wholesale supplier serving Lagos retailers.",
+      serviceCoverage: [{ state: "Lagos", areas: ["Ikeja", "Surulere"] }],
+      requestedCategories: ["Packaged foods", "Household goods"],
+      fulfilmentCapabilities: ["Scheduled delivery", "Bulk pickup"],
+      evidenceDeclarations: [{ type: "Trade references", description: "Can provide two current wholesale references." }],
+    };
+    const verifyBusiness = async (businessId: string, ownerId: string) => {
+      await service.submitBusiness(ownerId, businessId);
+      await service.reviewBusiness(users.operator.id, businessId, "verified");
+    };
+
+    const unverified = await service.createBusiness(users.supplierOwner.id, businessInput("Unverified 2A Supplier", "supplier"));
+    await expect(supplierService.submitSupplierApplication(users.supplierOwner.id, unverified.id, input))
+      .rejects.toMatchObject({ status: 409 });
+
+    const buyer = await service.createBusiness(users.buyerOwner.id, businessInput("Verified Buyer 2A", "buyer"));
+    await verifyBusiness(buyer.id, users.buyerOwner.id);
+    await expect(supplierService.submitSupplierApplication(users.buyerOwner.id, buyer.id, input))
+      .rejects.toMatchObject({ status: 409 });
+
+    const workflow = await service.createBusiness(users.supplierOwner.id, businessInput("Supplier Workflow 2A", "supplier"));
+    await db.insert(schema.businessMemberships).values([
+      { businessId: workflow.id, userId: users.supplierAdmin.id, role: "admin" },
+      { businessId: workflow.id, userId: users.supplierMember.id, role: "member" },
+    ]);
+    await verifyBusiness(workflow.id, users.supplierOwner.id);
+    await expect(supplierService.getMySupplierApplication(users.supplierMember.id, workflow.id))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(supplierService.getMySupplierApplication(users.otherSupplierOwner.id, workflow.id))
+      .rejects.toMatchObject({ status: 404 });
+
+    const first = await supplierService.submitSupplierApplication(users.supplierOwner.id, workflow.id, input);
+    expect(first).toMatchObject({ revision: 1, status: "pending", previousApplicationId: null });
+    await expect(supplierService.submitSupplierApplication(users.supplierAdmin.id, workflow.id, input))
+      .rejects.toMatchObject({ status: 409 });
+    await expect(db.$client.query("UPDATE supplier_applications SET description = $1 WHERE id = $2", ["tampered", first.id]))
+      .rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/immutable/i) });
+    await expect(supplierService.reviewSupplierApplication(users.supplierAdmin.id, first.id, "approved"))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(supplierService.reviewSupplierApplication(users.operator.id, first.id, "request_information", "   "))
+      .rejects.toMatchObject({ status: 400 });
+
+    const requested = await supplierService.reviewSupplierApplication(users.operator.id, first.id, "request_information", "Please clarify your delivery schedule and add one service area.");
+    expect(requested.status).toBe("action_required");
+    await expect(supplierService.submitSupplierApplication(users.supplierOwner.id, workflow.id, input))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(supplierService.submitSupplierApplication(users.supplierMember.id, workflow.id, {
+      ...input, responseToRequest: "I have provided the details requested.",
+    })).rejects.toMatchObject({ status: 403 });
+
+    const response = "Delivery runs on Tuesdays and Fridays; we also serve Yaba.";
+    const second = await supplierService.submitSupplierApplication(users.supplierAdmin.id, workflow.id, {
+      ...input,
+      description: "A verified wholesale supplier serving Lagos retailers and institutions.",
+      serviceCoverage: [{ state: "Lagos", areas: ["Ikeja", "Surulere", "Yaba"] }],
+      responseToRequest: response,
+    });
+    expect(second).toMatchObject({ revision: 2, status: "pending", previousApplicationId: first.id });
+    const [preservedFirst] = await db.select().from(schema.supplierApplications).where(eq(schema.supplierApplications.id, first.id));
+    expect(preservedFirst).toMatchObject({ status: "action_required", revision: 1, description: input.description });
+    const history = await db.select().from(schema.supplierApplicationEvents)
+      .where(eq(schema.supplierApplicationEvents.businessId, workflow.id));
+    expect(history.map((event) => event.eventType)).toEqual(["submitted", "information_requested", "resubmitted"]);
+    expect(history[2].details).toMatchObject({ responseToRequest: response });
+    expect(history[1].reason).toContain("clarify your delivery schedule");
+    await expect(supplierService.listPendingSupplierApplications(users.supplierOwner.id))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(supplierService.getOperatorSupplierApplication(users.supplierAdmin.id, second.id))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(supplierService.getMySupplierApplication(users.otherSupplierOwner.id, workflow.id))
+      .rejects.toMatchObject({ status: 404 });
+
+    const approved = await supplierService.reviewSupplierApplication(users.operator.id, second.id, "approved");
+    expect(approved.status).toBe("approved");
+    const [profileRow] = await db.select().from(schema.supplierProfiles).where(eq(schema.supplierProfiles.businessId, workflow.id));
+    expect(profileRow).toMatchObject({ businessId: workflow.id, applicationId: second.id, activatedBy: users.operator.id });
+    const internalProfile = await supplierService.getSupplierProfile(users.supplierMember.id, workflow.id);
+    expect(internalProfile).not.toHaveProperty("activatedBy");
+    expect(internalProfile).not.toHaveProperty("applicationId");
+    const publicProfile = await supplierService.getPublicSupplierProfile(workflow.id);
+    expect(publicProfile).toEqual({
+      businessName: "Supplier Workflow 2A",
+      description: second.description,
+      serviceCoverage: second.serviceCoverage,
+      fulfilmentCapabilities: second.fulfilmentCapabilities,
+      productCategories: second.requestedCategories,
+      supplierStatus: "approved",
+      contactOption: "TradeLoop-mediated",
+    });
+    expect(publicProfile).not.toHaveProperty("email");
+    expect(publicProfile).not.toHaveProperty("phone");
+    expect(publicProfile).not.toHaveProperty("address");
+    expect(publicProfile).not.toHaveProperty("evidenceDeclarations");
+    const [unchangedBusiness] = await db.select({ businessRole: schema.businesses.businessRole })
+      .from(schema.businesses).where(eq(schema.businesses.id, workflow.id));
+    expect(unchangedBusiness.businessRole).toBe("supplier");
+
+    const rejectedBusiness = await service.createBusiness(users.supplierAdmin.id, businessInput("Rejected 2A Supplier", "both"));
+    await verifyBusiness(rejectedBusiness.id, users.supplierAdmin.id);
+    const rejectedApplication = await supplierService.submitSupplierApplication(users.supplierAdmin.id, rejectedBusiness.id, input);
+    await expect(supplierService.reviewSupplierApplication(users.operator.id, rejectedApplication.id, "rejected", "  "))
+      .rejects.toMatchObject({ status: 400 });
+    const rejected = await supplierService.reviewSupplierApplication(users.operator.id, rejectedApplication.id, "rejected", "Please add your current delivery coverage.");
+    expect(rejected.status).toBe("rejected");
+    const corrected = await supplierService.submitSupplierApplication(users.supplierAdmin.id, rejectedBusiness.id, input);
+    expect(corrected).toMatchObject({ revision: 2, status: "pending", previousApplicationId: rejectedApplication.id });
+    const [preservedRejected] = await db.select().from(schema.supplierApplications)
+      .where(eq(schema.supplierApplications.id, rejectedApplication.id));
+    expect(preservedRejected).toMatchObject({ status: "rejected", rejectionReason: "Please add your current delivery coverage." });
+
+    const selfReviewBusiness = await service.createBusiness(users.supplierOwner.id, businessInput("Operator Applicant 2A", "supplier"));
+    await db.insert(schema.businessMemberships).values({ businessId: selfReviewBusiness.id, userId: users.operator.id, role: "admin" });
+    await verifyBusiness(selfReviewBusiness.id, users.supplierOwner.id);
+    const selfApplication = await supplierService.submitSupplierApplication(users.operator.id, selfReviewBusiness.id, input);
+    await expect(supplierService.reviewSupplierApplication(users.operator.id, selfApplication.id, "approved"))
+      .rejects.toMatchObject({ status: 403 });
+
+    await operatorRoles.grantOperatorRole(users.operatorTwo.id, { userId: users.operator.id, label: users.operator.email });
+    const concurrentBusiness = await service.createBusiness(users.otherSupplierOwner.id, businessInput("Concurrent 2A Supplier", "supplier"));
+    await verifyBusiness(concurrentBusiness.id, users.otherSupplierOwner.id);
+    const concurrentApplication = await supplierService.submitSupplierApplication(users.otherSupplierOwner.id, concurrentBusiness.id, input);
+    const decisions = await Promise.allSettled([
+      supplierService.reviewSupplierApplication(users.operator.id, concurrentApplication.id, "approved"),
+      supplierService.reviewSupplierApplication(users.operatorTwo.id, concurrentApplication.id, "rejected", "Please confirm supplier coverage details."),
+    ]);
+    expect(decisions.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(decisions.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const [concurrentFinal] = await db.select().from(schema.supplierApplications)
+      .where(eq(schema.supplierApplications.id, concurrentApplication.id));
+    expect(["approved", "rejected"]).toContain(concurrentFinal.status);
+    const concurrentHistory = await db.select().from(schema.supplierApplicationEvents)
+      .where(eq(schema.supplierApplicationEvents.applicationId, concurrentApplication.id));
+    expect(concurrentHistory.filter((event) => event.eventType === "approved" || event.eventType === "rejected")).toHaveLength(1);
+  }, 30_000);
 });

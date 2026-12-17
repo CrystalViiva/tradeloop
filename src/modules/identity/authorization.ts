@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { auth } from "./auth";
 import { db } from "@/db";
-import { businesses, businessMemberships, userRoles } from "@/db/schema";
+import { businesses, businessMemberships, supplierProfiles, userRoles } from "@/db/schema";
 import { AppError } from "@/shared/errors";
 import { canAccessBusiness } from "@/modules/businesses/policy";
 
@@ -49,5 +49,10 @@ export async function requireSupplierBusinessAccess(
   }
   if (permission !== "view" && membership.membershipRole !== "owner" && membership.membershipRole !== "admin") {
     throw new AppError(403, "Business owner or admin access is required.");
+  }
+  if (permission === "manage_catalog") {
+    const [profile] = await db.select({ businessId: supplierProfiles.businessId }).from(supplierProfiles)
+      .where(eq(supplierProfiles.businessId, businessId)).limit(1);
+    if (!profile) throw new AppError(403, "Only approved suppliers can manage catalogue access.");
   }
 }
